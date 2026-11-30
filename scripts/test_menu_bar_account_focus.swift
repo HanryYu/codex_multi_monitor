@@ -2,14 +2,14 @@ import AppKit
 import SwiftUI
 
 private struct CardFrames: PreferenceKey {
-    static var defaultValue: [UUID: CGRect] = [:]
-    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+    static var defaultValue: [AnyHashable: CGRect] = [:]
+    static func reduce(value: inout [AnyHashable: CGRect], nextValue: () -> [AnyHashable: CGRect]) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
 
 private final class Measurements {
-    var frames: [UUID: CGRect] = [:]
+    var frames: [AnyHashable: CGRect] = [:]
 }
 
 private struct FocusFixture: View {
@@ -20,6 +20,16 @@ private struct FocusFixture: View {
     var body: some View {
         AccountFocusScrollView(navigation: navigation) {
             VStack(spacing: 8) {
+                Text("Antigravity")
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 120)
+                    .background {
+                        GeometryReader { geometry in
+                            Color.clear.preference(key: CardFrames.self,
+                                value: [AnyHashable(MenuBarAccountNavigation.antigravityAnchor): geometry.frame(in: .named("viewport"))])
+                        }
+                    }
+                    .id(MenuBarAccountNavigation.antigravityAnchor)
                 ForEach(Array(accountIDs.enumerated()), id: \.element) { index, accountID in
                     Text("Test account \(index + 1)")
                         .frame(maxWidth: .infinity)
@@ -65,7 +75,7 @@ struct AccountFocusProbe {
         guard let scrollView = findScrollView(in: view) else { fatalError("Missing native scroll view") }
         scrollView.contentView.scroll(to: .zero)
         scrollView.reflectScrolledClipView(scrollView.contentView)
-        verifyVisible(ids[0], in: view, measurements: measurements, label: "manual scroll to top")
+        verifyVisible(MenuBarAccountNavigation.antigravityAnchor, in: view, measurements: measurements, label: "manual scroll to top")
         let previousRequest = navigation.request
         navigation.focus(accountID: ids[9])
         precondition(previousRequest != navigation.request)
@@ -80,7 +90,13 @@ struct AccountFocusProbe {
         pump(view)
         navigation.focus(accountID: ids[4])
         verifyVisible(ids[4], in: view, measurements: measurements, label: "recover after missing target")
-        print("Account focus UI tests passed: first opening, first/last switching, same-account reopening, reordered accounts, missing targets.")
+        navigation.focusAntigravity()
+        verifyVisible(MenuBarAccountNavigation.antigravityAnchor, in: view, measurements: measurements, label: "Antigravity after account")
+        navigation.focus(accountID: ids[5])
+        verifyVisible(ids[5], in: view, measurements: measurements, label: "account after Antigravity")
+        navigation.focusAntigravity()
+        verifyVisible(MenuBarAccountNavigation.antigravityAnchor, in: view, measurements: measurements, label: "reopen Antigravity")
+        print("Account focus UI tests passed: Antigravity anchor, first opening, first/last switching, same-account reopening, reordered accounts, missing targets.")
     }
 
     @MainActor
@@ -90,7 +106,7 @@ struct AccountFocusProbe {
     }
 
     @MainActor
-    private static func verifyVisible(_ id: UUID, in view: NSView, measurements: Measurements, label: String) {
+    private static func verifyVisible(_ id: AnyHashable, in view: NSView, measurements: Measurements, label: String) {
         let deadline = Date().addingTimeInterval(3)
         repeat {
             pump(view)

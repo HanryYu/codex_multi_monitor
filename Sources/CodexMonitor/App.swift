@@ -37,7 +37,9 @@ struct CodexMonitorApp: App {
 class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     var statusItem: NSStatusItem!
     private var additionalStatusItems: [NSStatusItem] = []
-    private var statusButtonAccounts: [ObjectIdentifier: UUID] = [:]
+    private var statusButtonSources: [ObjectIdentifier: MenuBarQuotaSource] = [:]
+    private var popoverSource: MenuBarQuotaSource?
+    private var antigravityStatusMonitor: AntigravityQuotaMonitor!
     private let accountNavigation = MenuBarAccountNavigation()
     private var statusBarSubscriptions: Set<AnyCancellable> = []
     var popover: NSPopover!
@@ -68,6 +70,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         ])
 
         accountStore = AccountStore()
+        antigravityStatusMonitor = AntigravityQuotaMonitor()
         codexResetService = CodexResetService()
         fiveHourRefreshScheduler = FiveHourQuotaRefreshScheduler(accountStore: accountStore)
         if UserDefaults.standard.bool(forKey: PreferencesKeys.fiveHourRefreshEnabled) {
@@ -103,6 +106,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
         // Receive on the next main-loop turn: @Published emits before the value is stored.
         accountStore.$accounts.combineLatest(accountStore.$usageData)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateStatusBarIcon() }
+            .store(in: &statusBarSubscriptions)
+        antigravityStatusMonitor.$snapshot
+            .combineLatest(antigravityStatusMonitor.$checkedAt, antigravityStatusMonitor.$readFailed)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.updateStatusBarIcon() }
             .store(in: &statusBarSubscriptions)
@@ -202,26 +210,33 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         authFileMonitor?.stopMonitoring()
         fiveHourRefreshScheduler?.stop()
         weeklyQuotaActivationScheduler?.stop()
+        antigravityStatusMonitor?.stop()
     }
 
     @MainActor
     @objc func togglePopover(_ sender: NSStatusBarButton) {
         let availableIDs = accountStore.accounts.filter { !$0.isHidden }.map(\.id)
-        let mappedID = statusButtonAccounts[ObjectIdentifier(sender)]
-        let accountID = mappedID.flatMap { availableIDs.contains($0) ? $0 : nil }
-        if popover.isShown, accountNavigation.request.accountID == accountID {
+        let selectedSources = MenuBarQuotaPreferences.selectedSources(availableAccountIDs: availableIDs)
+        let source = statusButtonSources[ObjectIdentifier(sender)]
+            .flatMap { selectedSources.contains($0) ? $0 : nil }
+        if popover.isShown, popoverSource == source {
             popover.performClose(nil)
             return
         }
-        if !availableIDs.isEmpty,
-           MenuBarQuotaPreferences.selectedAccountIDs(available: availableIDs).isEmpty {
+        antigravityStatusMonitor.refresh()
+        if !availableIDs.isEmpty, selectedSources.isEmpty, !antigravityStatusMonitor.isVisible {
             popover.performClose(nil)
             WindowManager.shared.openSettingsWindow(initialTab: .preferences)
             return
         }
         // Switching rings while open should open the new account at the clicked ring's anchor.
         if popover.isShown { popover.performClose(nil) }
-        accountNavigation.focus(accountID: accountID)
+        popoverSource = source
+        if case .antigravity = source {
+            accountNavigation.focusAntigravity()
+        } else {
+            accountNavigation.focus(accountID: source?.accountID)
+        }
         refreshCodexResetIfEnabled()
         popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         NSApp.activate(ignoringOtherApps: true)
@@ -331,9 +346,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         guard statusItem != nil else { return }
         let defaults = UserDefaults.standard
         let available = accountStore.accounts.filter { !$0.isHidden }
-        let selectedIDs = MenuBarQuotaPreferences.selectedAccountIDs(available: available.map(\.id))
-        MenuBarQuotaPreferences.migrateLegacyQuotaWindow(for: selectedIDs)
-        let selected = selectedIDs.compactMap { id in available.first { $0.id == id } }
+        let selected = MenuBarQuotaPreferences.selectedSources(availableAccountIDs: available.map(\.id))
+        MenuBarQuotaPreferences.migrateLegacyQuotaWindow(for: selected.compactMap(\.accountID))
+        if selected.contains(where: { if case .antigravity = $0 { return true }; return false }) {
+            // Status items need updates while the popover is closed. This observes only
+            // the private quota cache; it never starts agy or requests quota.
+            antigravityStatusMonitor.start()
+        } else {
+            antigravityStatusMonitor.stop()
+        }
         let requiredExtraItems = max(0, selected.count - 1)
         while additionalStatusItems.count > requiredExtraItems {
             NSStatusBar.system.removeStatusItem(additionalStatusItems.removeLast())
@@ -350,20 +371,41 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         let numberPosition = appearance.effectiveNumberPosition(iconStyle: style)
         let showNumberInside = showPercentage && numberPosition == .inside
         let items = [statusItem!] + additionalStatusItems
-        statusButtonAccounts.removeAll(keepingCapacity: true)
+        statusButtonSources.removeAll(keepingCapacity: true)
 
         for (index, item) in items.enumerated() {
             guard let button = item.button else { continue }
-            let account = selected.indices.contains(index) ? selected[index] : nil
-            if let account { statusButtonAccounts[ObjectIdentifier(button)] = account.id }
-            let usage: UsageResponse?
-            if let account, case .success(let value) = accountStore.usageData[account.id] {
-                usage = value
-            } else {
-                usage = nil
+            let source = selected.indices.contains(index) ? selected[index] : nil
+            if let source { statusButtonSources[ObjectIdentifier(button)] = source }
+            let preferredWindow = source.map { MenuBarQuotaPreferences.quotaWindow(for: $0) } ?? .fiveHour
+            let snapshot: MenuBarQuotaSnapshot
+            let sourceLabel: String?
+            var cacheDetail: String?
+            switch source {
+            case .account(let id):
+                let account = available.first { $0.id == id }
+                let usage: UsageResponse?
+                if case .success(let value) = accountStore.usageData[id] {
+                    usage = value
+                } else {
+                    usage = nil
+                }
+                snapshot = MenuBarQuotaSnapshot(usage: usage, preferredWindow: preferredWindow)
+                sourceLabel = account.map { "\($0.provider.displayName) · \($0.name)" }
+            case .antigravity(let group):
+                snapshot = MenuBarQuotaSnapshot(
+                    antigravity: antigravityStatusMonitor.snapshot, group: group,
+                    preferredWindow: preferredWindow, now: antigravityStatusMonitor.checkedAt,
+                    readFailed: antigravityStatusMonitor.readFailed
+                )
+                sourceLabel = "Antigravity · \(group.title)"
+                if let cached = antigravityStatusMonitor.snapshot {
+                    cacheDetail = L10n.cachedUsageAsOf(cached.capturedAt)
+                }
+            case nil:
+                snapshot = MenuBarQuotaSnapshot(usage: nil)
+                sourceLabel = nil
             }
-            let preferredWindow = account.map { MenuBarQuotaPreferences.quotaWindow(for: $0.id) } ?? .fiveHour
-            let snapshot = MenuBarQuotaSnapshot(usage: usage, preferredWindow: preferredWindow)
             if style == .ring {
                 button.image = MenuBarQuotaRing.image(snapshot: snapshot, showRemaining: showRemaining,
                                                      appearance: appearance, showNumberInside: showNumberInside)
@@ -386,8 +428,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             let detail = percentage.map { showRemaining ? L10n.percentLeft($0) : L10n.percentUsed($0) }
                 ?? MenuBarQuotaL10n.noUsage
             let period = MenuBarQuotaL10n.windowLabel(snapshot.actualWindow ?? preferredWindow)
-            let label = account.map { "\($0.provider.displayName) · \($0.name) · \(period): \(detail)" }
+            var label = sourceLabel.map { "\($0) · \(period): \(detail)" }
                 ?? "CodexMonitor · \(MenuBarQuotaL10n.selectAccount)"
+            if let cacheDetail { label += " · \(cacheDetail)" }
             button.toolTip = label
             button.setAccessibilityLabel(label)
         }

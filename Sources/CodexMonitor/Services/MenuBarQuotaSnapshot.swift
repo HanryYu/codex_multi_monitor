@@ -7,8 +7,8 @@ struct MenuBarQuotaSnapshot: Equatable {
     let usedPercent: Int?
     let actualWindow: MenuBarQuotaWindow?
 
-    init(usedPercent: Int?) {
-        actualWindow = nil
+    init(usedPercent: Int?, actualWindow: MenuBarQuotaWindow? = nil) {
+        self.actualWindow = actualWindow
         self.usedPercent = usedPercent.map { min(100, max(0, $0)) }
     }
 

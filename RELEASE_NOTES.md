@@ -1,17 +1,16 @@
-# CodexMonitor 0.7.19
+# CodexMonitor 0.7.20
 
-Restores Antigravity quota visibility while keeping the protection against accumulating app processes.
+Adds Antigravity to the menu bar quota source picker, so its passive quota snapshots can appear as rings and percentages.
 
-## Antigravity quota
+## Fixes
 
-- Accepts the quota snapshots already supplied by normal agy status-line updates and displays the reported model pools, remaining quota, reset times, and capture time.
-- Handles `--capture-agy-quota` as a short-lived command that saves quota and exits before starting the menu-bar app.
-- Uses passive snapshots only: no Google quota API, OAuth credential access, local-server polling, automated `/usage` calls, or background agy sessions.
-- Keeps only quota and minimal plan/model metadata in a private atomic cache. Unrelated session fields are not forwarded or saved.
-- Shows waiting or cached state when current data is unavailable, without inventing quota values.
-- Checks the installed app's capture capability before the status-line bridge launches it, so older apps are not accidentally started as GUI instances.
+- Select Antigravity Gemini or Claude / GPT in Settings > Preferences > Menu Bar > Add quota display, with independent 5-hour or weekly periods.
+- Updates selected Antigravity rings from the local cache while the popover is closed. Missing, disabled, amount-only, unreadable, or stale quota shows unknown instead of a misleading percentage.
+- Opens the Antigravity quota panel from its ring, including a waiting state before the first snapshot. An existing local snapshot remains accessible when no account ring is selected.
+- Preserves existing account selections, order, period preferences, and explicitly empty selections.
+- Retains passive capture and process protections. This change adds no quota requests, credential reads, or background agy sessions.
 
 ## Validation
 
-- Covers parsing, private storage, metadata filtering, invalid input, concurrent captures, and single-instance behavior.
-- Verifies 20 captures using the actual executable with all networking and real credential directories denied.
+- Covers legacy preference compatibility, mixed quota sources, independent periods, stale and invalid snapshots, monitor lifecycle, and navigation between accounts and Antigravity.
+- Retains parsing, private storage, concurrency, single-instance, and network-denied capture checks.

@@ -23,10 +23,10 @@ enum MenuBarQuotaL10n {
 
     static var accountsSection: String {
         switch language {
-        case .en: return "Accounts"
-        case .zhHans: return "账号"
-        case .zhHant: return "帳號"
-        case .ja: return "アカウント"
+        case .en: return "Quota sources"
+        case .zhHans: return "额度来源"
+        case .zhHant: return "額度來源"
+        case .ja: return "クォータの取得元"
         }
     }
 
@@ -176,10 +176,10 @@ enum MenuBarQuotaL10n {
 
     static var accountRings: String {
         switch language {
-        case .en: return "Account rings"
-        case .zhHans: return "账号圆环"
-        case .zhHant: return "帳號圓環"
-        case .ja: return "アカウントリング"
+        case .en: return "Quota displays"
+        case .zhHans: return "额度显示"
+        case .zhHant: return "額度顯示"
+        case .ja: return "クォータ表示"
         }
     }
 
@@ -194,19 +194,19 @@ enum MenuBarQuotaL10n {
 
     static var selectAccount: String {
         switch language {
-        case .en: return "Select account"
-        case .zhHans: return "选择账号"
-        case .zhHant: return "選擇帳號"
-        case .ja: return "アカウントを選択"
+        case .en: return "Select quota source"
+        case .zhHans: return "选择额度来源"
+        case .zhHant: return "選擇額度來源"
+        case .ja: return "クォータの取得元を選択"
         }
     }
 
     static var addAccountRing: String {
         switch language {
-        case .en: return "Add account ring"
-        case .zhHans: return "添加账号圆环"
-        case .zhHant: return "新增帳號圓環"
-        case .ja: return "アカウントリングを追加"
+        case .en: return "Add quota display"
+        case .zhHans: return "添加额度显示"
+        case .zhHant: return "新增額度顯示"
+        case .ja: return "クォータ表示を追加"
         }
     }
 
@@ -230,10 +230,19 @@ enum MenuBarQuotaL10n {
 
     static var accountSelectionHelp: String {
         switch language {
-        case .en: return "Choose an account and quota period for each ring."
-        case .zhHans: return "每个圆环可独立选择账号和额度周期。"
-        case .zhHant: return "每個圓環可獨立選擇帳號和額度週期。"
-        case .ja: return "リングごとにアカウントと使用量の期間を選択できます。"
+        case .en: return "Choose a quota source and period for each ring."
+        case .zhHans: return "每个圆环可独立选择额度来源和周期。"
+        case .zhHant: return "每個圓環可獨立選擇額度來源和週期。"
+        case .ja: return "リングごとにクォータの取得元と期間を選択できます。"
+        }
+    }
+
+    static var antigravitySyncHelp: String {
+        switch language {
+        case .en: return "Antigravity syncs while you use agy."
+        case .zhHans: return "Antigravity 在使用 agy 后同步。"
+        case .zhHant: return "Antigravity 會在使用 agy 後同步。"
+        case .ja: return "Antigravity は agy の使用時に同期します。"
         }
     }
 
@@ -257,10 +266,10 @@ enum MenuBarQuotaL10n {
 
     static var quotaWindowHelp: String {
         switch language {
-        case .en: return "If weekly quota is unavailable, the ring shows the 5-hour quota."
+        case .en: return "Accounts without weekly quota show their 5-hour quota."
         case .zhHans: return "选择周额度时，若账号只有 5 小时额度，将显示 5 小时额度。"
         case .zhHant: return "選擇週額度時，若帳號只有 5 小時額度，將顯示 5 小時額度。"
-        case .ja: return "週間の使用量がない場合は、5時間の使用量を表示します。"
+        case .ja: return "週間クォータのないアカウントは、5時間のクォータを表示します。"
         }
     }
 

@@ -19,7 +19,8 @@ final class AntigravityQuotaMonitor: ObservableObject {
 
     var isStale: Bool {
         guard let snapshot else { return false }
-        return checkedAt.timeIntervalSince(snapshot.capturedAt) >= 5 * 60 || readFailed
+        let age = checkedAt.timeIntervalSince(snapshot.capturedAt)
+        return !age.isFinite || age < 0 || age >= 5 * 60 || readFailed
     }
 
     init(
@@ -33,8 +34,8 @@ final class AntigravityQuotaMonitor: ObservableObject {
     }
 
     func start() {
-        refresh(force: true)
         guard timer == nil else { return }
+        refresh(force: true)
         let timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.refresh() }
         }

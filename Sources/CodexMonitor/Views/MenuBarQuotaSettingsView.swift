@@ -8,8 +8,8 @@ struct MenuBarQuotaSettingsView: View {
     @State private var displayMode = DisplayMode.remaining
     @State private var showPercentage = false
     @State private var appearance = MenuBarQuotaAppearance()
-    @State private var accountRows: [UUID?] = []
-    @State private var accountQuotaWindows: [UUID: MenuBarQuotaWindow] = [:]
+    @State private var sourceRows: [MenuBarQuotaSource?] = []
+    @State private var sourceQuotaWindows: [MenuBarQuotaSource: MenuBarQuotaWindow] = [:]
 
     private var availableAccounts: [Account] {
         accountStore.accounts.filter { !$0.isHidden }
@@ -17,6 +17,22 @@ struct MenuBarQuotaSettingsView: View {
 
     private var availableAccountIDs: [UUID] {
         availableAccounts.map(\.id)
+    }
+
+    private var availableSources: [MenuBarQuotaSource] {
+        availableAccountIDs.map(MenuBarQuotaSource.account)
+            + AntigravityQuotaGroup.allCases.map(MenuBarQuotaSource.antigravity)
+    }
+
+    private var hasAntigravitySelection: Bool {
+        sourceRows.compactMap { $0 }.contains { source in
+            if case .antigravity = source { return true }
+            return false
+        }
+    }
+
+    private var hasAccountSelection: Bool {
+        sourceRows.compactMap { $0 }.contains { $0.accountID != nil }
     }
 
     private var availabilitySignature: [String] {
@@ -32,50 +48,43 @@ struct MenuBarQuotaSettingsView: View {
                 appearance: $appearance
             )
 
-            SettingGroupCard(label: MenuBarQuotaL10n.accountsSection, systemImage: "person.2") {
+            SettingGroupCard(label: MenuBarQuotaL10n.accountsSection, systemImage: "chart.donut") {
                 VStack(alignment: .leading, spacing: 9) {
-                    Text(MenuBarQuotaL10n.accountRings)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Color.primary)
-
-                    if availableAccounts.isEmpty {
-                        Text(MenuBarQuotaL10n.noAvailableAccounts)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        ForEach(Array(accountRows.indices), id: \.self) { index in
-                            accountSelectionRow(at: index)
-                        }
-
-                        Button(action: addAccountRow) {
-                            Label(MenuBarQuotaL10n.addAccountRing, systemImage: "plus")
-                                .font(.system(size: 11, weight: .medium))
-                        }
-                        .buttonStyle(.borderless)
-                        .disabled(accountRows.count >= availableAccounts.count)
+                    ForEach(Array(sourceRows.indices), id: \.self) { index in
+                        sourceSelectionRow(at: index)
                     }
 
-                    Text(MenuBarQuotaL10n.accountSelectionHelp)
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(MenuBarQuotaL10n.quotaWindowHelp)
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Button(action: addSourceRow) {
+                        Label(MenuBarQuotaL10n.addAccountRing, systemImage: "plus")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(sourceRows.count >= availableSources.count)
+
+                    if hasAntigravitySelection {
+                        Text(MenuBarQuotaL10n.antigravitySyncHelp)
+                            .font(.system(size: 10))
+                            .foregroundStyle(Color.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if hasAccountSelection {
+                        Text(MenuBarQuotaL10n.quotaWindowHelp)
+                            .font(.system(size: 10))
+                            .foregroundStyle(Color.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
                 }
             }
         }
         .onAppear(perform: loadPreferences)
         .onReceive(NotificationCenter.default.publisher(for: .menuBarTextChanged)) { _ in
-            loadAccountQuotaWindows()
+            loadSourceQuotaWindows()
         }
         .onChange(of: availabilitySignature) { _, _ in
-            loadAccountQuotaWindows()
-            accountRows = makeAccountRows(
-                from: MenuBarQuotaPreferences.selectedAccountIDs(available: availableAccountIDs)
+            loadSourceQuotaWindows()
+            sourceRows = makeSourceRows(
+                from: MenuBarQuotaPreferences.selectedSources(availableAccountIDs: availableAccountIDs)
             )
         }
         .onChange(of: localeManager.currentLanguage) { _, _ in
@@ -83,14 +92,14 @@ struct MenuBarQuotaSettingsView: View {
         }
     }
 
-    private func accountSelectionRow(at index: Int) -> some View {
-        let currentID = accountRows.indices.contains(index) ? accountRows[index] : nil
-        let selectedElsewhere = Set<UUID>(accountRows.enumerated().compactMap { pair -> UUID? in
+    private func sourceSelectionRow(at index: Int) -> some View {
+        let currentSource = sourceRows.indices.contains(index) ? sourceRows[index] : nil
+        let selectedElsewhere = Set<MenuBarQuotaSource>(sourceRows.enumerated().compactMap { pair -> MenuBarQuotaSource? in
             guard pair.offset != index else { return nil }
             return pair.element
         })
-        let selectableAccounts = availableAccounts.filter {
-            $0.id == currentID || !selectedElsewhere.contains($0.id)
+        let selectableSources = availableSources.filter {
+            $0 == currentSource || !selectedElsewhere.contains($0)
         }
 
         return VStack(alignment: .leading, spacing: 8) {
@@ -100,10 +109,10 @@ struct MenuBarQuotaSettingsView: View {
                     .foregroundStyle(Color.secondary)
                     .frame(width: 58, alignment: .leading)
 
-                Picker(MenuBarQuotaL10n.selectAccount, selection: accountSelectionBinding(at: index)) {
-                    Text(MenuBarQuotaL10n.selectAccount).tag(nil as UUID?)
-                    ForEach(selectableAccounts) { account in
-                        Text(accountLabel(account)).tag(Optional(account.id))
+                Picker(MenuBarQuotaL10n.selectAccount, selection: sourceSelectionBinding(at: index)) {
+                    Text(MenuBarQuotaL10n.selectAccount).tag(nil as MenuBarQuotaSource?)
+                    ForEach(selectableSources) { source in
+                        Text(sourceLabel(source)).tag(Optional(source))
                     }
                 }
                 .pickerStyle(.menu)
@@ -112,7 +121,7 @@ struct MenuBarQuotaSettingsView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
 
                 Button {
-                    removeAccountRow(at: index)
+                    removeSourceRow(at: index)
                 } label: {
                     Image(systemName: "minus.circle")
                         .foregroundStyle(Color.secondary)
@@ -127,14 +136,14 @@ struct MenuBarQuotaSettingsView: View {
                     .foregroundStyle(Color.secondary)
                 Spacer(minLength: 8)
                 SettingsSegmentedControl(
-                    selection: quotaWindowBinding(for: currentID),
+                    selection: quotaWindowBinding(for: currentSource),
                     options: [
                         .init(label: MenuBarQuotaL10n.windowLabel(.fiveHour), value: .fiveHour),
                         .init(label: MenuBarQuotaL10n.windowLabel(.weekly), value: .weekly)
                     ]
                 )
-                .disabled(currentID == nil)
-                .opacity(currentID == nil ? 0.55 : 1)
+                .disabled(currentSource == nil)
+                .opacity(currentSource == nil ? 0.55 : 1)
             }
             .padding(.leading, 66)
             .padding(.trailing, 22)
@@ -142,33 +151,50 @@ struct MenuBarQuotaSettingsView: View {
         .padding(.vertical, 4)
     }
 
-    private func quotaWindowBinding(for accountID: UUID?) -> Binding<MenuBarQuotaWindow> {
+    private func quotaWindowBinding(for source: MenuBarQuotaSource?) -> Binding<MenuBarQuotaWindow> {
         Binding(
-            get: { accountID.flatMap { accountQuotaWindows[$0] } ?? .fiveHour },
+            get: { source.flatMap { sourceQuotaWindows[$0] } ?? .fiveHour },
             set: { window in
-                guard let accountID else { return }
-                accountQuotaWindows[accountID] = window
-                MenuBarQuotaPreferences.setQuotaWindow(window, for: accountID)
+                guard let source else { return }
+                sourceQuotaWindows[source] = window
+                MenuBarQuotaPreferences.setQuotaWindow(window, for: source)
             }
         )
     }
 
-    private func loadAccountQuotaWindows() {
-        accountQuotaWindows = Dictionary(uniqueKeysWithValues: availableAccountIDs.map {
+    private func loadSourceQuotaWindows() {
+        sourceQuotaWindows = Dictionary(uniqueKeysWithValues: availableSources.map {
             ($0, MenuBarQuotaPreferences.quotaWindow(for: $0))
         })
     }
 
-    private func accountSelectionBinding(at index: Int) -> Binding<UUID?> {
+    private func sourceSelectionBinding(at index: Int) -> Binding<MenuBarQuotaSource?> {
         Binding(
-            get: { accountRows.indices.contains(index) ? accountRows[index] : nil },
+            get: { sourceRows.indices.contains(index) ? sourceRows[index] : nil },
             set: { newValue in
-                guard accountRows.indices.contains(index) else { return }
-                accountRows[index] = newValue
-                MenuBarQuotaPreferences.migrateLegacyQuotaWindow(for: accountRows.compactMap { $0 })
-                MenuBarQuotaPreferences.saveAccountIDs(accountRows.compactMap { $0 })
+                guard sourceRows.indices.contains(index) else { return }
+                if let newValue {
+                    guard availableSources.contains(newValue),
+                          !sourceRows.enumerated().contains(where: { $0.offset != index && $0.element == newValue })
+                    else { return }
+                }
+                sourceRows[index] = newValue
+                let selected = sourceRows.compactMap { $0 }
+                MenuBarQuotaPreferences.migrateLegacyQuotaWindow(for: selected.compactMap(\.accountID))
+                MenuBarQuotaPreferences.saveSources(selected)
+                loadSourceQuotaWindows()
             }
         )
+    }
+
+    private func sourceLabel(_ source: MenuBarQuotaSource) -> String {
+        switch source {
+        case .account(let id):
+            return availableAccounts.first(where: { $0.id == id }).map(accountLabel)
+                ?? MenuBarQuotaL10n.selectAccount
+        case .antigravity(let group):
+            return "Antigravity · \(group.title)"
+        }
     }
 
     private func accountLabel(_ account: Account) -> String {
@@ -178,41 +204,39 @@ struct MenuBarQuotaSettingsView: View {
         return "\(base) (\(identity))"
     }
 
-    private func addAccountRow() {
-        guard accountRows.count < availableAccounts.count else { return }
-        accountRows.append(nil)
+    private func addSourceRow() {
+        guard sourceRows.count < availableSources.count else { return }
+        sourceRows.append(nil)
     }
 
-    private func removeAccountRow(at index: Int) {
-        guard accountRows.indices.contains(index) else { return }
-        accountRows.remove(at: index)
-        MenuBarQuotaPreferences.saveAccountIDs(accountRows.compactMap { $0 })
-        if accountRows.isEmpty, !availableAccounts.isEmpty {
-            accountRows = [nil]
+    private func removeSourceRow(at index: Int) {
+        guard sourceRows.indices.contains(index) else { return }
+        sourceRows.remove(at: index)
+        MenuBarQuotaPreferences.saveSources(sourceRows.compactMap { $0 })
+        if sourceRows.isEmpty {
+            sourceRows = [nil]
         }
     }
 
     private func loadPreferences() {
         let defaults = UserDefaults.standard
-        accountRows = makeAccountRows(
-            from: MenuBarQuotaPreferences.selectedAccountIDs(available: availableAccountIDs, defaults: defaults)
+        sourceRows = makeSourceRows(
+            from: MenuBarQuotaPreferences.selectedSources(availableAccountIDs: availableAccountIDs, defaults: defaults)
         )
 
-        MenuBarQuotaPreferences.migrateLegacyQuotaWindow(for: accountRows.compactMap { $0 }, defaults: defaults)
-        loadAccountQuotaWindows()
+        let selected = sourceRows.compactMap { $0 }
+        MenuBarQuotaPreferences.migrateLegacyQuotaWindow(for: selected.compactMap(\.accountID), defaults: defaults)
+        loadSourceQuotaWindows()
 
-        // Persist the current effective choice. This keeps an empty multi-account state from
-        // silently becoming a different account when visibility or account count changes.
-        if defaults.object(forKey: MenuBarQuotaPreferences.accountIDsKey) == nil,
-           !availableAccounts.isEmpty {
-            MenuBarQuotaPreferences.saveAccountIDs(accountRows.compactMap { $0 }, defaults: defaults)
+        // Keep legacy selections, including hidden accounts, until the user edits them.
+        // Only fix the initial effective selection when neither format has been saved.
+        if defaults.object(forKey: MenuBarQuotaPreferences.sourceIDsKey) == nil,
+           defaults.object(forKey: MenuBarQuotaPreferences.accountIDsKey) == nil {
+            MenuBarQuotaPreferences.saveSources(selected, defaults: defaults)
         }
     }
 
-    private func makeAccountRows(from selectedIDs: [UUID]) -> [UUID?] {
-        if selectedIDs.isEmpty, !availableAccounts.isEmpty {
-            return [nil]
-        }
-        return selectedIDs.map(Optional.some)
+    private func makeSourceRows(from selected: [MenuBarQuotaSource]) -> [MenuBarQuotaSource?] {
+        selected.isEmpty ? [nil] : selected.map(Optional.some)
     }
 }

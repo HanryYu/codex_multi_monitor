@@ -259,6 +259,40 @@ if [[ "$SKIP_CHECKS" == false && "$RESUME" == false ]]; then
         scripts/test_antigravity_quota.swift \
         -o "$TMP_ROOT/antigravity-tests"
     "$TMP_ROOT/antigravity-tests"
+    xcrun swiftc -parse-as-library \
+        -sdk "$SDK_PATH" \
+        -target "$TARGET_ARCH-apple-macosx15.0" \
+        -module-cache-path "$TMP_ROOT/antigravity-module-cache" \
+        Sources/CodexMonitor/Models/AntigravityQuota.swift \
+        Sources/CodexMonitor/Services/AntigravityQuotaStore.swift \
+        Sources/CodexMonitor/Services/AntigravityQuotaMonitor.swift \
+        scripts/test_antigravity_monitor.swift \
+        -o "$TMP_ROOT/antigravity-monitor-tests"
+    "$TMP_ROOT/antigravity-monitor-tests"
+    for QUOTA_TEST in menu_bar_quota antigravity_menu_bar; do
+        xcrun swiftc -parse-as-library \
+            -sdk "$SDK_PATH" \
+            -target "$TARGET_ARCH-apple-macosx15.0" \
+            -module-cache-path "$TMP_ROOT/antigravity-module-cache" \
+            Sources/CodexMonitor/Models/UsageResponse.swift \
+            Sources/CodexMonitor/Models/AntigravityQuota.swift \
+            Sources/CodexMonitor/Services/MenuBarQuotaAppearance.swift \
+            Sources/CodexMonitor/Services/MenuBarQuotaPreferences.swift \
+            Sources/CodexMonitor/Services/MenuBarQuotaSnapshot.swift \
+            Sources/CodexMonitor/Services/MenuBarQuotaSource.swift \
+            Sources/CodexMonitor/Views/MenuBarQuotaRing.swift \
+            "scripts/test_$QUOTA_TEST.swift" \
+            -o "$TMP_ROOT/$QUOTA_TEST-tests"
+        "$TMP_ROOT/$QUOTA_TEST-tests"
+    done
+    xcrun swiftc -parse-as-library \
+        -sdk "$SDK_PATH" \
+        -target "$TARGET_ARCH-apple-macosx15.0" \
+        -module-cache-path "$TMP_ROOT/antigravity-module-cache" \
+        Sources/CodexMonitor/Views/AccountFocusScrollView.swift \
+        scripts/test_menu_bar_account_focus.swift \
+        -o "$TMP_ROOT/account-focus-tests"
+    "$TMP_ROOT/account-focus-tests"
     python3 scripts/test_agy_quota_bridge.py
     python3 scripts/test_antigravity_capture.py \
         "$(swift build --build-system native --sdk "$SDK_PATH" --show-bin-path)/CodexMonitor"

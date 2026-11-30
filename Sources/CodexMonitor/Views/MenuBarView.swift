@@ -809,6 +809,11 @@ struct MenuBarView: View {
     @State private var resetTimeFormat: ResetTimeFormat = .relative
     @State private var showResetRadar = true
     @State private var showQuotaAllowanceSummary = true
+    @State private var hasAntigravitySelection = false
+
+    private var showsAntigravityQuota: Bool {
+        antigravityQuota.isVisible || hasAntigravitySelection
+    }
 
     private var visibleAccounts: [Account] {
         accountStore.accounts.filter { !$0.isHidden }
@@ -826,7 +831,7 @@ struct MenuBarView: View {
             }
 
             // Content
-            if antigravityQuota.isVisible {
+            if showsAntigravityQuota {
                 accountsQuotaView
             } else if accountStore.isLoading && accountStore.accounts.isEmpty {
                 loadingPlaceholder
@@ -848,6 +853,7 @@ struct MenuBarView: View {
             loadResetTimeFormat()
             loadResetRadarVisibility()
             loadQuotaAllowanceSummaryVisibility()
+            loadAntigravitySelection()
             antigravityQuota.start()
         }
         .onDisappear { antigravityQuota.stop() }
@@ -869,6 +875,15 @@ struct MenuBarView: View {
         .onReceive(NotificationCenter.default.publisher(for: .quotaAllowanceSummaryVisibilityChanged)) { _ in
             loadQuotaAllowanceSummaryVisibility()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .menuBarTextChanged)) { _ in
+            loadAntigravitySelection()
+        }
+    }
+
+    private func loadAntigravitySelection() {
+        hasAntigravitySelection = MenuBarQuotaPreferences.selectedSources(
+            availableAccountIDs: visibleAccounts.map(\.id)
+        ).contains { if case .antigravity = $0 { return true }; return false }
     }
 
     private func loadDisplayMode() {
@@ -971,12 +986,13 @@ struct MenuBarView: View {
     private var accountsQuotaView: some View {
         AccountFocusScrollView(navigation: accountNavigation) {
             VStack(spacing: 8) {
-                if antigravityQuota.isVisible {
+                if showsAntigravityQuota {
                     AntigravityQuotaView(
                         monitor: antigravityQuota,
                         displayMode: displayMode,
                         resetTimeFormat: resetTimeFormat
                     )
+                    .id(MenuBarAccountNavigation.antigravityAnchor)
                 }
 
                 // Loading indicator when refreshing
