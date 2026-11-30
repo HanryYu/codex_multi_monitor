@@ -1,5 +1,9 @@
 import Foundation
 
+extension Notification.Name {
+    static let menuBarTextChanged = Notification.Name("CodexMonitor.menuBarTextChanged")
+}
+
 @main
 struct MonitorTests {
     @MainActor
@@ -9,16 +13,38 @@ struct MonitorTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let cacheURL = directory.appendingPathComponent("quota.json")
         let credentialURL = directory.appendingPathComponent("configured")
-        let monitor = AntigravityQuotaMonitor(cacheURL: cacheURL, credentialURL: credentialURL)
-        precondition(!monitor.isVisible && monitor.snapshot == nil)
+        let suite = "CodexMonitor.AntigravityMonitorTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let monitor = AntigravityQuotaMonitor(cacheURL: cacheURL, credentialURL: credentialURL, defaults: defaults)
+        precondition(monitor.isEnabled && !monitor.isConfigured && !monitor.isVisible && monitor.snapshot == nil)
+        precondition(AntigravityQuotaPreferences.isEnabled(defaults: defaults))
+        precondition(!AntigravityQuotaPreferences.isConfigured(defaults: defaults))
         try Data().write(to: credentialURL)
         monitor.refresh()
-        precondition(monitor.isVisible && monitor.snapshot == nil)
+        precondition(monitor.isVisible && monitor.isConfigured && monitor.snapshot == nil)
+        precondition(!AntigravityQuotaPreferences.isConfigured(defaults: defaults), "Automatic discovery must not create a manual preference")
+        try FileManager.default.removeItem(at: credentialURL)
+        monitor.refresh()
+        precondition(!monitor.isConfigured && !monitor.isVisible)
+
+        // Adding the local provider can show a waiting state before any cache or credential exists.
+        AntigravityQuotaPreferences.enable(defaults: defaults)
+        monitor.refresh()
+        precondition(monitor.isConfigured && monitor.isVisible && monitor.isEnabled)
+        precondition(!monitor.hasLocalInstallation && monitor.snapshot == nil)
+        AntigravityQuotaPreferences.setEnabled(false, defaults: defaults)
+        monitor.refresh()
+        precondition(monitor.isConfigured && !monitor.isVisible && !monitor.isEnabled)
         let data = Data(#"{"quota":{"gemini-5h":{"remaining_fraction":0.75}}}"#.utf8)
         try AntigravityQuotaStore.capture(data, at: cacheURL, now: Date().addingTimeInterval(-600))
         monitor.refresh()
         precondition(monitor.snapshot?.buckets.count == 1)
+        precondition(!monitor.isVisible && !monitor.isEnabled, "New quota captures must not undo an explicit hide")
         precondition(monitor.isStale)
+        AntigravityQuotaPreferences.enable(defaults: defaults)
+        monitor.refresh()
+        precondition(monitor.isVisible && monitor.isEnabled && monitor.snapshot?.buckets.count == 1)
         try AntigravityQuotaStore.capture(data, at: cacheURL, now: Date().addingTimeInterval(600))
         monitor.refresh(force: true)
         precondition(monitor.isStale, "A future capture must not be presented as current")
@@ -41,6 +67,7 @@ struct MonitorTests {
         try FileManager.default.removeItem(at: cacheURL)
         monitor.refresh()
         precondition(monitor.snapshot == nil && monitor.isVisible)
-        print("AntigravityQuotaMonitor: visibility, cache refresh, stale and malformed cache handling, idempotent start, and stop lifecycle passed")
+        precondition(!monitor.hasLocalInstallation && monitor.isConfigured, "Explicitly enabled provider remains configured without credentials or a cache")
+        print("AntigravityQuotaMonitor: automatic and explicit configuration, hiding and restoring, cache refresh, stale and malformed cache handling, idempotent start, and stop lifecycle passed")
     }
 }

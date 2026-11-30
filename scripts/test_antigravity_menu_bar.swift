@@ -35,6 +35,11 @@ enum AntigravityMenuBarTests {
         precondition(MenuBarQuotaPreferences.selectedSources(availableAccountIDs: [first, second], defaults: defaults).isEmpty)
         precondition(defaults.object(forKey: MenuBarQuotaPreferences.sourceIDsKey) == nil)
         precondition(defaults.object(forKey: MenuBarQuotaPreferences.accountIDsKey) == nil)
+        precondition(AntigravityQuotaPreferences.isEnabled(defaults: defaults))
+        precondition(!AntigravityQuotaPreferences.isConfigured(defaults: defaults))
+        AntigravityQuotaPreferences.enable(defaults: defaults)
+        precondition(MenuBarQuotaPreferences.selectedSources(availableAccountIDs: [first], defaults: defaults) == [firstSource])
+        precondition(defaults.object(forKey: MenuBarQuotaPreferences.sourceIDsKey) == nil, "Adding the provider must not automatically select a ring")
 
         // Read the exact old wire format, including duplicates and a deleted account.
         let oldData = try JSONEncoder().encode([second, first, second, deleted])
@@ -58,6 +63,21 @@ enum AntigravityMenuBarTests {
         precondition(MenuBarQuotaPreferences.selectedSources(availableAccountIDs: [], defaults: defaults) == [thirdParty, gemini], "Local sources stay selected without an account or cache")
         precondition(defaults.string(forKey: MenuBarQuotaPreferences.sourceIDsKey) == savedSourceValue)
         precondition(MenuBarQuotaPreferences.selectedSources(availableAccountIDs: [first, second], defaults: UserDefaults(suiteName: suite)!) == expected)
+
+        AntigravityQuotaPreferences.setEnabled(false, defaults: defaults)
+        precondition(MenuBarQuotaPreferences.selectedSources(availableAccountIDs: [first, second], defaults: defaults) == [secondSource, firstSource])
+        precondition(MenuBarQuotaPreferences.selectedSources(availableAccountIDs: [], defaults: defaults).isEmpty)
+        precondition(defaults.string(forKey: MenuBarQuotaPreferences.sourceIDsKey) == savedSourceValue, "Hiding must preserve the raw selection")
+        precondition(defaults.string(forKey: MenuBarQuotaPreferences.accountIDsKey) == oldValue)
+        AntigravityQuotaPreferences.enable(defaults: defaults)
+        precondition(MenuBarQuotaPreferences.selectedSources(availableAccountIDs: [first, second], defaults: defaults) == expected, "Adding again must restore the previous rings in order")
+        AntigravityQuotaPreferences.setEnabled(false, defaults: defaults)
+        MenuBarQuotaPreferences.saveSources([secondSource], defaults: defaults)
+        precondition(!AntigravityQuotaPreferences.isEnabled(defaults: defaults), "Saving account-only rings must not enable the local provider")
+        precondition(defaults.string(forKey: MenuBarQuotaPreferences.accountIDsKey) == oldValue)
+        MenuBarQuotaPreferences.saveSources(expected, defaults: defaults)
+        precondition(AntigravityQuotaPreferences.isEnabled(defaults: defaults), "Selecting an AG ring explicitly must enable its provider")
+        precondition(MenuBarQuotaPreferences.selectedSources(availableAccountIDs: [first, second], defaults: defaults) == expected)
 
         let mixedIDs = [gemini.id, MenuBarQuotaSource.account(deleted).id, "unknown:source", secondSource.id, gemini.id, thirdParty.id]
         defaults.set(String(decoding: try JSONEncoder().encode(mixedIDs), as: UTF8.self), forKey: MenuBarQuotaPreferences.sourceIDsKey)

@@ -263,6 +263,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
     @objc func menuBarTextChanged() {
         Task { @MainActor in
+            antigravityStatusMonitor.refresh(force: true)
             updateStatusBarTitle()
         }
     }

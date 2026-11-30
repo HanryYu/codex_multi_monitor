@@ -66,9 +66,11 @@ extension MenuBarQuotaPreferences {
               let data = encoded.data(using: .utf8),
               let savedIDs = try? JSONDecoder().decode([String].self, from: data) else { return [] }
         let accounts = Set(availableAccountIDs)
+        let antigravityEnabled = AntigravityQuotaPreferences.isEnabled(defaults: defaults)
         var seen = Set<MenuBarQuotaSource>()
         return savedIDs.compactMap(MenuBarQuotaSource.init(id:)).filter { source in
             if let accountID = source.accountID, !accounts.contains(accountID) { return false }
+            if case .antigravity = source, !antigravityEnabled { return false }
             return seen.insert(source).inserted
         }
     }
@@ -78,6 +80,9 @@ extension MenuBarQuotaPreferences {
         let ids = sources.filter { seen.insert($0).inserted }.map(\.id)
         let data = (try? JSONEncoder().encode(ids)) ?? Data("[]".utf8)
         defaults.set(String(decoding: data, as: UTF8.self), forKey: sourceIDsKey)
+        if sources.contains(where: { if case .antigravity = $0 { return true }; return false }) {
+            defaults.set(true, forKey: AntigravityQuotaPreferences.enabledKey)
+        }
         NotificationCenter.default.post(name: .menuBarTextChanged, object: nil)
     }
 

@@ -877,6 +877,7 @@ struct MenuBarView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .menuBarTextChanged)) { _ in
             loadAntigravitySelection()
+            antigravityQuota.refresh(force: true)
         }
     }
 

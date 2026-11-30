@@ -5,17 +5,23 @@ import Combine
 final class AntigravityQuotaMonitor: ObservableObject {
     @Published private(set) var snapshot: AntigravityQuotaSnapshot?
     @Published private(set) var hasLocalInstallation = false
+    @Published private(set) var isEnabled = true
     @Published private(set) var readFailed = false
     @Published private(set) var checkedAt = Date()
 
     private let cacheURL: URL
     private let credentialURL: URL
+    private let defaults: UserDefaults
     private var timer: Timer?
     private var lastModificationDate: Date?
     private var lastFileSize: UInt64?
     private var hasReadCache = false
 
-    var isVisible: Bool { snapshot != nil || hasLocalInstallation }
+    var isConfigured: Bool {
+        snapshot != nil || hasLocalInstallation || AntigravityQuotaPreferences.isConfigured(defaults: defaults)
+    }
+
+    var isVisible: Bool { isEnabled && isConfigured }
 
     var isStale: Bool {
         guard let snapshot else { return false }
@@ -26,10 +32,12 @@ final class AntigravityQuotaMonitor: ObservableObject {
     init(
         cacheURL: URL = AntigravityQuotaStore.defaultURL,
         credentialURL: URL = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".gemini/antigravity-cli/antigravity-oauth-token")
+            .appendingPathComponent(".gemini/antigravity-cli/antigravity-oauth-token"),
+        defaults: UserDefaults = .standard
     ) {
         self.cacheURL = cacheURL
         self.credentialURL = credentialURL
+        self.defaults = defaults
         refresh()
     }
 
@@ -50,6 +58,7 @@ final class AntigravityQuotaMonitor: ObservableObject {
 
     func refresh(force: Bool = false) {
         checkedAt = Date()
+        isEnabled = AntigravityQuotaPreferences.isEnabled(defaults: defaults)
         // Only test whether the CLI is configured; credentials are never read here.
         hasLocalInstallation = FileManager.default.fileExists(atPath: credentialURL.path)
 

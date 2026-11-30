@@ -265,6 +265,7 @@ if [[ "$SKIP_CHECKS" == false && "$RESUME" == false ]]; then
         -module-cache-path "$TMP_ROOT/antigravity-module-cache" \
         Sources/CodexMonitor/Models/AntigravityQuota.swift \
         Sources/CodexMonitor/Services/AntigravityQuotaStore.swift \
+        Sources/CodexMonitor/Services/AntigravityQuotaPreferences.swift \
         Sources/CodexMonitor/Services/AntigravityQuotaMonitor.swift \
         scripts/test_antigravity_monitor.swift \
         -o "$TMP_ROOT/antigravity-monitor-tests"
@@ -279,6 +280,7 @@ if [[ "$SKIP_CHECKS" == false && "$RESUME" == false ]]; then
             Sources/CodexMonitor/Services/MenuBarQuotaAppearance.swift \
             Sources/CodexMonitor/Services/MenuBarQuotaPreferences.swift \
             Sources/CodexMonitor/Services/MenuBarQuotaSnapshot.swift \
+            Sources/CodexMonitor/Services/AntigravityQuotaPreferences.swift \
             Sources/CodexMonitor/Services/MenuBarQuotaSource.swift \
             Sources/CodexMonitor/Views/MenuBarQuotaRing.swift \
             "scripts/test_$QUOTA_TEST.swift" \

@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import UserNotifications
 
-private enum SettingsPalette {
+enum SettingsPalette {
     static let canvas = Color(nsColor: .windowBackgroundColor)
     static let surface = Color(nsColor: .controlBackgroundColor)
     static let primaryText = Color(nsColor: .labelColor)
@@ -174,6 +174,7 @@ struct TrafficLightsView: View {
 struct AccountManagementContentView: View {
     @ObservedObject var accountStore: AccountStore
     @ObservedObject var localeManager = LocaleManager.shared
+    @StateObject private var antigravityQuota = AntigravityQuotaMonitor()
     @State private var showingAddForm = false
     @State private var editingAccount: Account?
     @State private var accountPendingDeletion: Account?
@@ -214,7 +215,7 @@ struct AccountManagementContentView: View {
                 .opacity(0.55)
                 .padding(.horizontal, 24)
 
-            if accountStore.accounts.isEmpty {
+            if accountStore.accounts.isEmpty && !antigravityQuota.isConfigured {
                 VStack(spacing: 12) {
                     Image(systemName: "person.badge.plus")
                         .font(.system(size: 30, weight: .light))
@@ -240,7 +241,7 @@ struct AccountManagementContentView: View {
                         AccountSettingsRow(
                             account: account,
                             status: accountStatus(for: account),
-                            showDivider: index != accountStore.accounts.count - 1,
+                            showDivider: index != accountStore.accounts.count - 1 || antigravityQuota.isConfigured,
                             isRefreshingQuota: refreshingAccountIDs.contains(account.id),
                             isQueuedForRefresh: accountStore.queuedWeeklyRefreshAccountIDs.contains(account.id),
                             refreshResult: accountRefreshResults[account.id],
@@ -258,6 +259,13 @@ struct AccountManagementContentView: View {
                         .moveDisabled(refreshingAccountIDs.contains(account.id))
                     }
                     .onMove(perform: accountStore.moveAccounts(fromOffsets:toOffset:))
+                    if antigravityQuota.isConfigured {
+                        AntigravityAccountRow(monitor: antigravityQuota)
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(SettingsPalette.canvas)
+                            .moveDisabled(true)
+                    }
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
@@ -266,6 +274,11 @@ struct AccountManagementContentView: View {
             }
         }
         .background(SettingsPalette.canvas)
+        .onAppear { antigravityQuota.start() }
+        .onDisappear { antigravityQuota.stop() }
+        .onReceive(NotificationCenter.default.publisher(for: .menuBarTextChanged)) { _ in
+            antigravityQuota.refresh(force: true)
+        }
         .sheet(isPresented: $showingAddForm) {
             AddAccountSheet(accountStore: accountStore, isPresented: $showingAddForm)
         }

@@ -11,6 +11,8 @@ Google documents the status-line JSON transport and its `quota` fields in the [o
 3. `CodexMonitor --capture-agy-quota` accepts at most 1 MiB of stdin, with a two-second input deadline. It writes a private, atomic cache and exits before GUI initialization or the GUI instance lock.
 4. The popover and selected menu-bar rings read `~/Library/Application Support/CodexMonitor/antigravity-quota.json` locally. Selected rings observe this file even while the popover is closed; the popover observes it only while visible. No snapshot means waiting for agy; an old or unreadable snapshot is not treated as live quota.
 
+In Account Management > Add Account, choose **Antigravity** and click **Add**. It requires no account credentials. Account Management shows its sync state and lets you hide or show it. Adding does not start agy or request quota; it displays the snapshots already supplied by the configured status-line bridge.
+
 In Settings > Preferences > Menu Bar > Add quota display, select **Antigravity · Gemini** or **Antigravity · Claude / GPT**, then choose the 5-hour or weekly period. These are local quota sources and do not require an account token. Rings show unknown when the snapshot is five minutes old or unavailable. The popover keeps the last readable snapshot with its capture time.
 
 Only the most recently reported agy snapshot is shown. It is not an inventory of every signed-in Google account. Disabled pools are excluded, missing percentages stay unknown, and amount-only quotas remain amounts. Existing saved accounts and their credentials are not modified.

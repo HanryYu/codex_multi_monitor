@@ -3,6 +3,8 @@ import AppKit
 
 struct AddAccountSheet: View {
     @ObservedObject var accountStore: AccountStore
+    @ObservedObject private var localeManager = LocaleManager.shared
+    @StateObject private var antigravityMonitor = AntigravityQuotaMonitor()
     @Binding var isPresented: Bool
 
     let editingAccount: Account?
@@ -15,9 +17,11 @@ struct AddAccountSheet: View {
     @State private var authToken: String = ""
     @State private var openCodeWorkspaceID: String = ""
     @State private var claudeOrganizationID: String = ""
-    @State private var provider: AccountProvider = .codex
+    @State private var selectedSource: Source = .account(.codex)
     @State private var showError = false
     @State private var errorMessage = ""
+    @AppStorage(PreferencesKeys.displayMode) private var displayModeString = DisplayMode.remaining.rawValue
+    @AppStorage(PreferencesKeys.resetTimeFormat) private var resetTimeFormatString = ResetTimeFormat.relative.rawValue
     @FocusState private var focusedField: Field?
 
     init(accountStore: AccountStore, isPresented: Binding<Bool>, editingAccount: Account? = nil) {
@@ -29,7 +33,12 @@ struct AddAccountSheet: View {
         _authToken = State(initialValue: editingAccount?.authToken ?? "")
         _openCodeWorkspaceID = State(initialValue: editingAccount?.openCodeWorkspaceID ?? "")
         _claudeOrganizationID = State(initialValue: editingAccount?.claudeOrganizationID ?? "")
-        _provider = State(initialValue: editingAccount?.provider ?? .codex)
+        _selectedSource = State(initialValue: .account(editingAccount?.provider ?? .codex))
+    }
+
+    private enum Source: Hashable {
+        case account(AccountProvider)
+        case antigravity
     }
 
     enum Field {
@@ -38,6 +47,22 @@ struct AddAccountSheet: View {
 
     var isEditing: Bool {
         editingAccount != nil
+    }
+
+    private var isAntigravity: Bool {
+        !isEditing && selectedSource == .antigravity
+    }
+
+    private var provider: AccountProvider {
+        if case .account(let provider) = selectedSource { return provider }
+        return .codex
+    }
+
+    private var sheetTitle: String {
+        guard isAntigravity else {
+            return L10n.accountSheetTitle(provider: provider, editing: isEditing)
+        }
+        return localized("Add Antigravity", "Antigravity を追加", "添加 Antigravity", "新增 Antigravity")
     }
 
     private var showsOpenCodeWorkspace: Bool {
@@ -67,9 +92,16 @@ struct AddAccountSheet: View {
                 VStack(spacing: 20) {
                     // Icon + Title
                     VStack(spacing: 8) {
-                        ProviderIconView(provider: provider, size: 34)
+                        if isAntigravity {
+                            Image(systemName: "sparkle")
+                                .font(.system(size: 34))
+                                .foregroundStyle(.blue)
+                                .accessibilityHidden(true)
+                        } else {
+                            ProviderIconView(provider: provider, size: 34)
+                        }
 
-                        Text(L10n.accountSheetTitle(provider: provider, editing: isEditing))
+                        Text(sheetTitle)
                             .font(.system(size: 16, weight: .semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
@@ -84,10 +116,11 @@ struct AddAccountSheet: View {
                                     .font(.system(size: 11, weight: .medium))
                                     .foregroundStyle(.secondary)
 
-                                Picker(L10n.agentType, selection: $provider) {
+                                Picker(L10n.agentType, selection: $selectedSource) {
                                     ForEach(AccountProvider.allCases) { item in
-                                        Text(item.displayName).tag(item)
+                                        Text(item.displayName).tag(Source.account(item))
                                     }
+                                    Text("Antigravity").tag(Source.antigravity)
                                 }
                                 .pickerStyle(.menu)
                                 .labelsHidden()
@@ -95,97 +128,10 @@ struct AddAccountSheet: View {
                             }
                         }
 
-                        VStack(alignment: .leading, spacing: 6) {
-                            Label(L10n.providerAccountName(provider), systemImage: "person")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.secondary)
-
-                            TextField(L10n.providerAccountNamePlaceholder(provider), text: $name)
-                                .textFieldStyle(.roundedBorder)
-                                .frame(minWidth: 0, maxWidth: .infinity)
-                                .lineLimit(1)
-                                .focused($focusedField, equals: .name)
-                        }
-
-                        VStack(alignment: .leading, spacing: 6) {
-                            Label(L10n.providerAccountEmail(provider), systemImage: "envelope")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.secondary)
-
-                            TextField(L10n.accountEmailPlaceholder, text: $accountEmail)
-                                .textFieldStyle(.roundedBorder)
-                                .frame(minWidth: 0, maxWidth: .infinity)
-                                .lineLimit(1)
-                                .focused($focusedField, equals: .email)
-                        }
-
-                        VStack(alignment: .leading, spacing: 6) {
-                            Label(L10n.credentialLabel(provider), systemImage: "key")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.secondary)
-
-                            TextField(L10n.credentialPlaceholder(provider), text: $authToken)
-                                .textFieldStyle(.roundedBorder)
-                                .frame(minWidth: 0, maxWidth: .infinity)
-                                .lineLimit(1)
-                                .focused($focusedField, equals: .token)
-                                .onChange(of: authToken) { _, newValue in
-                                    autofillIdentity(from: newValue)
-                                }
-
-                            if let credential = claudeCredential {
-                                Text(L10n.claudeDetectedCredential(isCookie: credential.isCookie))
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(.secondary)
-                                    .accessibilityIdentifier("claudeCredentialType")
-                            }
-
-                            Text(tokenHint)
-                                .font(.system(size: 10))
-                                .foregroundStyle(.tertiary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-
-                        if claudeCredential?.isCookie == true {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Label(L10n.claudeOrganizationID, systemImage: "building.2")
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(.secondary)
-
-                                TextField(L10n.claudeOrganizationPlaceholder, text: $claudeOrganizationID)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(minWidth: 0, maxWidth: .infinity)
-                                    .lineLimit(1)
-                                    .focused($focusedField, equals: .organization)
-                                    .accessibilityIdentifier("claudeOrganizationID")
-
-                                Text(L10n.claudeOrganizationHint)
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(.tertiary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-
-                        if showsOpenCodeWorkspace {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Label(L10n.openCodeWorkspaceID, systemImage: "square.stack.3d.up")
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(.secondary)
-
-                                TextField(L10n.openCodeWorkspacePlaceholder, text: $openCodeWorkspaceID)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(minWidth: 0, maxWidth: .infinity)
-                                    .lineLimit(1)
-                                    .focused($focusedField, equals: .workspace)
-
-                                Text(L10n.openCodeWorkspaceHint)
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(.tertiary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
+                        if isAntigravity {
+                            antigravityFields
+                        } else {
+                            accountFields
                         }
                     }
 
@@ -232,7 +178,7 @@ struct AddAccountSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || authToken.isEmpty)
+                .disabled(!isAntigravity && (name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || authToken.isEmpty))
             }
             .padding(.horizontal, Self.horizontalInset)
             .padding(.vertical, 16)
@@ -245,7 +191,7 @@ struct AddAccountSheet: View {
                 focusedField = .name
             }
         }
-        .onChange(of: provider) { _, _ in
+        .onChange(of: selectedSource) { _, _ in
             guard !isEditing else { return }
             name = ""
             accountEmail = ""
@@ -254,12 +200,137 @@ struct AddAccountSheet: View {
             claudeOrganizationID = ""
             showError = false
             errorMessage = ""
-            focusedField = .name
+            focusedField = isAntigravity ? nil : .name
         }
+        .onDisappear { antigravityMonitor.stop() }
         .animation(.easeInOut(duration: 0.2), value: showError)
     }
 
+    private var antigravityFields: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(localized(
+                "Syncs after using agy. No account credentials needed.",
+                "agy の使用後に同期します。アカウント認証情報は不要です。",
+                "使用 agy 后同步，无需填写账号凭据。",
+                "使用 agy 後同步，無需填寫帳號憑據。"
+            ))
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+
+            AntigravityQuotaView(
+                monitor: antigravityMonitor,
+                displayMode: DisplayMode(rawValue: displayModeString) ?? .remaining,
+                resetTimeFormat: ResetTimeFormat(rawValue: resetTimeFormatString) ?? .relative
+            )
+        }
+        .onAppear { antigravityMonitor.start() }
+        .onDisappear { antigravityMonitor.stop() }
+    }
+
+    @ViewBuilder
+    private var accountFields: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(L10n.providerAccountName(provider), systemImage: "person")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+
+            TextField(L10n.providerAccountNamePlaceholder(provider), text: $name)
+                .textFieldStyle(.roundedBorder)
+                .frame(minWidth: 0, maxWidth: .infinity)
+                .lineLimit(1)
+                .focused($focusedField, equals: .name)
+        }
+
+        VStack(alignment: .leading, spacing: 6) {
+            Label(L10n.providerAccountEmail(provider), systemImage: "envelope")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+
+            TextField(L10n.accountEmailPlaceholder, text: $accountEmail)
+                .textFieldStyle(.roundedBorder)
+                .frame(minWidth: 0, maxWidth: .infinity)
+                .lineLimit(1)
+                .focused($focusedField, equals: .email)
+        }
+
+        VStack(alignment: .leading, spacing: 6) {
+            Label(L10n.credentialLabel(provider), systemImage: "key")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+
+            TextField(L10n.credentialPlaceholder(provider), text: $authToken)
+                .textFieldStyle(.roundedBorder)
+                .frame(minWidth: 0, maxWidth: .infinity)
+                .lineLimit(1)
+                .focused($focusedField, equals: .token)
+                .onChange(of: authToken) { _, newValue in
+                    autofillIdentity(from: newValue)
+                }
+
+            if let credential = claudeCredential {
+                Text(L10n.claudeDetectedCredential(isCookie: credential.isCookie))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("claudeCredentialType")
+            }
+
+            Text(tokenHint)
+                .font(.system(size: 10))
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+
+        if claudeCredential?.isCookie == true {
+            VStack(alignment: .leading, spacing: 6) {
+                Label(L10n.claudeOrganizationID, systemImage: "building.2")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+
+                TextField(L10n.claudeOrganizationPlaceholder, text: $claudeOrganizationID)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(minWidth: 0, maxWidth: .infinity)
+                    .lineLimit(1)
+                    .focused($focusedField, equals: .organization)
+                    .accessibilityIdentifier("claudeOrganizationID")
+
+                Text(L10n.claudeOrganizationHint)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+
+        if showsOpenCodeWorkspace {
+            VStack(alignment: .leading, spacing: 6) {
+                Label(L10n.openCodeWorkspaceID, systemImage: "square.stack.3d.up")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+
+                TextField(L10n.openCodeWorkspacePlaceholder, text: $openCodeWorkspaceID)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(minWidth: 0, maxWidth: .infinity)
+                    .lineLimit(1)
+                    .focused($focusedField, equals: .workspace)
+
+                Text(L10n.openCodeWorkspaceHint)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
     func saveAccount() {
+        if isAntigravity {
+            AntigravityQuotaPreferences.enable()
+            isPresented = false
+            return
+        }
+
         // Editing updates only this account. Its provider is immutable even if
         // a future UI change accidentally mutates the new-account picker state.
         let provider = editingAccount?.provider ?? self.provider
@@ -345,6 +416,15 @@ struct AddAccountSheet: View {
 
         Task {
             await accountStore.refreshAll()
+        }
+    }
+
+    private func localized(_ en: String, _ ja: String, _ zhHans: String, _ zhHant: String) -> String {
+        switch localeManager.currentLanguage {
+        case .en: return en
+        case .ja: return ja
+        case .zhHans: return zhHans
+        case .zhHant: return zhHant
         }
     }
 
