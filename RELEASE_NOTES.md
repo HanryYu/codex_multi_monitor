@@ -1,7 +1,15 @@
-# CodexMonitor 0.7.17
+# CodexMonitor 0.7.18
 
-Restore the compact menu-bar layout from 0.7.15 and add ScapeTZ-inspired glass surfaces.
+Fixes repeated CodexMonitor processes caused by external tools invoking unsupported command-line options.
 
-- Restore the 300-point panel, compact quota cards, smaller typography, and original account headers and footer.
-- Use the native popover background and Liquid Glass surfaces for accounts, reset forecasts, reset details, and quota-limit notices on macOS 26 and later, with a material fallback on earlier systems and an opaque surface for Reduce Transparency.
-- Keep reset-credit expiration dates tied to the relative or absolute time preference. Absolute mode shows the local calendar date, and relative mode shows the time remaining until expiration.
+## Fixes
+
+- Rejects unsupported CLI options, including `--capture-agy-quota`, before starting the interface, account refreshes, or quota schedulers.
+- Allows only one running app instance per macOS user, including when several copies are launched concurrently.
+- Releases the instance lock when the app exits or crashes, and prevents quota-check subprocesses from inheriting it.
+- Preserves normal macOS launch arguments and the existing v0.7.17 interface and features.
+
+## Validation
+
+- Adds startup regression tests covering 20 concurrent launches, normal exit, forced termination, subprocess execution, invalid lock paths, and unsupported CLI options.
+- Runs the startup tests as part of the release checks.

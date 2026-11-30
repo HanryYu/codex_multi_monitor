@@ -245,6 +245,14 @@ if [[ "$SKIP_CHECKS" == false && "$RESUME" == false ]]; then
     xcrun swiftc -parse-as-library \
         -sdk "$SDK_PATH" \
         -target "$TARGET_ARCH-apple-macosx15.0" \
+        -module-cache-path "$TMP_ROOT/startup-module-cache" \
+        Sources/CodexMonitor/Services/ApplicationStartup.swift \
+        scripts/test_application_startup.swift \
+        -o "$TMP_ROOT/startup-tests"
+    "$TMP_ROOT/startup-tests"
+    xcrun swiftc -parse-as-library \
+        -sdk "$SDK_PATH" \
+        -target "$TARGET_ARCH-apple-macosx15.0" \
         -module-cache-path "$TMP_ROOT/plan-module-cache" \
         Sources/CodexMonitor/Models/UsageResponse.swift \
         scripts/test_plan_display_name.swift \

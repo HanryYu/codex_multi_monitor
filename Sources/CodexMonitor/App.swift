@@ -4,6 +4,22 @@ import UserNotifications
 import Combine
 
 @main
+enum CodexMonitorEntryPoint {
+    @MainActor
+    static func main() {
+        do {
+            try ApplicationStartup.validateArguments(CommandLine.arguments)
+            guard let instanceLock = try ApplicationInstanceLock.acquire() else { return }
+            withExtendedLifetime(instanceLock) {
+                CodexMonitorApp.main()
+            }
+        } catch {
+            FileHandle.standardError.write(Data("CodexMonitor: \(error.localizedDescription)\n".utf8))
+            exit(EXIT_FAILURE)
+        }
+    }
+}
+
 struct CodexMonitorApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
