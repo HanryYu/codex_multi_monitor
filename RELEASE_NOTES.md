@@ -1,4 +1,4 @@
-# CodexMonitor 0.7.20
+# CodexMonitor 0.7.21
 
 Adds Antigravity to the menu bar quota source picker, so its passive quota snapshots can appear as rings and percentages.
 
@@ -9,6 +9,7 @@ Adds Antigravity to the menu bar quota source picker, so its passive quota snaps
 - Opens the Antigravity quota panel from its ring, including a waiting state before the first snapshot. An existing local snapshot remains accessible when no account ring is selected.
 - Preserves existing account selections, order, period preferences, and explicitly empty selections.
 - Retains passive capture and process protections. This change adds no quota requests, credential reads, or background agy sessions.
+- Restores the existing iCloud account-sync signing entitlement omitted from the 0.7.20 package, and verifies it during release validation.
 
 ## Validation
 

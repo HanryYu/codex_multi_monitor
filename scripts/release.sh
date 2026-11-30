@@ -537,6 +537,18 @@ if [[ ! -d "$APP_PATH" ]]; then
     exit 1
 fi
 codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+python3 - "$APP_PATH" <<'PY'
+import pathlib, plistlib, subprocess, sys
+app = pathlib.Path(sys.argv[1])
+info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+result = subprocess.run(["codesign", "-d", "--entitlements", ":-", str(app)],
+                        check=True, capture_output=True)
+entitlements = plistlib.loads(result.stdout)
+kvs = entitlements.get("com.apple.developer.ubiquity-kvstore-identifier", "")
+if not kvs.endswith("." + info["CFBundleIdentifier"]) or not (app / "Contents/embedded.provisionprofile").is_file():
+    raise SystemExit("Release app is missing its iCloud account-sync signing capability")
+print("iCloud account-sync signing capability verified")
+PY
 spctl -a -vv -t exec "$APP_PATH"
 /usr/bin/lipo "$APP_PATH/Contents/MacOS/CodexMonitor" -verify_arch arm64
 /usr/bin/lipo "$APP_PATH/Contents/MacOS/CodexMonitor" -verify_arch x86_64
