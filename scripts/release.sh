@@ -253,6 +253,18 @@ if [[ "$SKIP_CHECKS" == false && "$RESUME" == false ]]; then
     xcrun swiftc -parse-as-library \
         -sdk "$SDK_PATH" \
         -target "$TARGET_ARCH-apple-macosx15.0" \
+        -module-cache-path "$TMP_ROOT/antigravity-module-cache" \
+        Sources/CodexMonitor/Models/AntigravityQuota.swift \
+        Sources/CodexMonitor/Services/AntigravityQuotaStore.swift \
+        scripts/test_antigravity_quota.swift \
+        -o "$TMP_ROOT/antigravity-tests"
+    "$TMP_ROOT/antigravity-tests"
+    python3 scripts/test_agy_quota_bridge.py
+    python3 scripts/test_antigravity_capture.py \
+        "$(swift build --build-system native --sdk "$SDK_PATH" --show-bin-path)/CodexMonitor"
+    xcrun swiftc -parse-as-library \
+        -sdk "$SDK_PATH" \
+        -target "$TARGET_ARCH-apple-macosx15.0" \
         -module-cache-path "$TMP_ROOT/plan-module-cache" \
         Sources/CodexMonitor/Models/UsageResponse.swift \
         scripts/test_plan_display_name.swift \

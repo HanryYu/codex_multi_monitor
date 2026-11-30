@@ -8,7 +8,11 @@ enum CodexMonitorEntryPoint {
     @MainActor
     static func main() {
         do {
-            try ApplicationStartup.validateArguments(CommandLine.arguments)
+            if try ApplicationStartup.launchMode(for: CommandLine.arguments) == .captureAntigravityQuota {
+                let input = try ApplicationStartup.readCaptureInput()
+                _ = try AntigravityQuotaStore.capture(input)
+                return
+            }
             guard let instanceLock = try ApplicationInstanceLock.acquire() else { return }
             withExtendedLifetime(instanceLock) {
                 CodexMonitorApp.main()

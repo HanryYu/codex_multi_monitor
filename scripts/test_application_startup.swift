@@ -35,8 +35,12 @@ struct ApplicationStartupTests {
 
         for arguments in [["app"], ["app", "-psn_0_123"], ["app", "-ApplePersistenceIgnoreState", "YES"]] {
             try ApplicationStartup.validateArguments(arguments)
+            let mode = try ApplicationStartup.launchMode(for: arguments)
+            precondition(mode == .application)
         }
-        for option in ["--capture-agy-quota", "--help", "--unknown=value"] {
+        let captureMode = try ApplicationStartup.launchMode(for: ["app", "--capture-agy-quota"])
+        precondition(captureMode == .captureAntigravityQuota)
+        for option in ["--help", "--unknown=value"] {
             do {
                 try ApplicationStartup.validateArguments(["app", option])
                 preconditionFailure("Unsupported CLI arguments must not start the GUI")
@@ -44,6 +48,11 @@ struct ApplicationStartupTests {
                 precondition(rejected == option)
             }
         }
+        do {
+            _ = try ApplicationStartup.launchMode(for: ["app", "--capture-agy-quota", "unexpected"])
+            preconditionFailure("Invalid capture arguments must not fall through to the GUI")
+        } catch ApplicationStartup.StartupError.unsupportedOption {}
+        try testCaptureInput()
 
         var owner = try ApplicationInstanceLock.acquire(at: lockURL)
         precondition(owner != nil)
@@ -123,7 +132,34 @@ struct ApplicationStartupTests {
             preconditionFailure("The lock must not follow a symlink")
         } catch ApplicationStartup.StartupError.lockFailure("open", _) {}
 
-        print("ApplicationStartup: argument validation, lock contention, 20 concurrent launches, exit and exec recovery, invalid paths and symlink rejection passed")
+        print("ApplicationStartup: capture routing and bounded stdin, argument validation, lock contention, 20 concurrent launches, exit and exec recovery, invalid paths and symlink rejection passed")
+    }
+
+    private static func testCaptureInput() throws {
+        func readPipe(_ content: String, closeWriter: Bool, limit: Int = 1_048_576) throws -> Data {
+            var descriptors = [Int32](repeating: -1, count: 2)
+            precondition(pipe(&descriptors) == 0)
+            defer {
+                close(descriptors[0])
+                if !closeWriter { close(descriptors[1]) }
+            }
+            let bytes = Array(content.utf8)
+            bytes.withUnsafeBytes { buffer in
+                if !bytes.isEmpty { precondition(write(descriptors[1], buffer.baseAddress, bytes.count) == bytes.count) }
+            }
+            if closeWriter { close(descriptors[1]) }
+            return try ApplicationStartup.readCaptureInput(descriptor: descriptors[0], maximumBytes: limit, timeout: 0.05)
+        }
+        let payload = try readPipe("{\"quota\":{}}", closeWriter: true)
+        precondition(String(decoding: payload, as: UTF8.self) == "{\"quota\":{}}")
+        do {
+            _ = try readPipe("", closeWriter: false)
+            preconditionFailure("An idle stdin must time out instead of leaving a helper running")
+        } catch ApplicationStartup.StartupError.captureInput {}
+        do {
+            _ = try readPipe(String(repeating: "x", count: 32), closeWriter: true, limit: 16)
+            preconditionFailure("Oversized stdin must be rejected")
+        } catch ApplicationStartup.StartupError.captureInput {}
     }
 
     private static func worker(lockURL: URL, resultURL: URL, releaseURL: URL) throws -> Process {

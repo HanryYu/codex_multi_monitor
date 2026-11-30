@@ -81,6 +81,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << PLIST
     <string>15.0</string>
     <key>LSUIElement</key>
     <true/>
+    <key>CodexMonitorSupportsAgyQuotaCapture</key>
+    <true/>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
 </dict>

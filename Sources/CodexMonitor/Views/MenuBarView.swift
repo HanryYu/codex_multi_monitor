@@ -804,6 +804,7 @@ struct MenuBarView: View {
     @ObservedObject var localeManager = LocaleManager.shared
     @ObservedObject var codexResetService: CodexResetService
     @ObservedObject var accountNavigation: MenuBarAccountNavigation
+    @StateObject private var antigravityQuota = AntigravityQuotaMonitor()
     @State private var displayMode: DisplayMode = .remaining
     @State private var resetTimeFormat: ResetTimeFormat = .relative
     @State private var showResetRadar = true
@@ -825,7 +826,9 @@ struct MenuBarView: View {
             }
 
             // Content
-            if accountStore.isLoading && accountStore.accounts.isEmpty {
+            if antigravityQuota.isVisible {
+                accountsQuotaView
+            } else if accountStore.isLoading && accountStore.accounts.isEmpty {
                 loadingPlaceholder
             } else if accountStore.accounts.isEmpty {
                 emptyStateView
@@ -845,6 +848,14 @@ struct MenuBarView: View {
             loadResetTimeFormat()
             loadResetRadarVisibility()
             loadQuotaAllowanceSummaryVisibility()
+            antigravityQuota.start()
+        }
+        .onDisappear { antigravityQuota.stop() }
+        .onReceive(NotificationCenter.default.publisher(for: NSPopover.didShowNotification)) { _ in
+            antigravityQuota.start()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSPopover.didCloseNotification)) { _ in
+            antigravityQuota.stop()
         }
         .onReceive(NotificationCenter.default.publisher(for: .displayModeChanged)) { _ in
             loadDisplayMode()
@@ -960,6 +971,14 @@ struct MenuBarView: View {
     private var accountsQuotaView: some View {
         AccountFocusScrollView(navigation: accountNavigation) {
             VStack(spacing: 8) {
+                if antigravityQuota.isVisible {
+                    AntigravityQuotaView(
+                        monitor: antigravityQuota,
+                        displayMode: displayMode,
+                        resetTimeFormat: resetTimeFormat
+                    )
+                }
+
                 // Loading indicator when refreshing
                 if accountStore.isLoading {
                     HStack(spacing: 6) {
@@ -1162,6 +1181,7 @@ struct MenuBarView: View {
                 Spacer()
 
                 Button(action: {
+                    antigravityQuota.refresh(force: true)
                     Task { await accountStore.refreshAll() }
                 }) {
                     HStack(spacing: 4) {

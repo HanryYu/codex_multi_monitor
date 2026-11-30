@@ -2,17 +2,59 @@ import Foundation
 import Darwin
 
 enum ApplicationStartup {
-    static func validateArguments(_ arguments: [String]) throws {
-        // AppKit and UserDefaults accept single-dash launch arguments. This app
-        // has no CLI modes; never turn an unsupported command into a GUI launch.
+    enum LaunchMode: Equatable {
+        case application
+        case captureAntigravityQuota
+    }
+
+    static func launchMode(for arguments: [String]) throws -> LaunchMode {
+        if Array(arguments.dropFirst()) == ["--capture-agy-quota"] {
+            return .captureAntigravityQuota
+        }
+        // AppKit and UserDefaults accept single-dash launch arguments.
         if let option = arguments.dropFirst().first(where: { $0.hasPrefix("--") }) {
             throw StartupError.unsupportedOption(option)
+        }
+        return .application
+    }
+
+    static func validateArguments(_ arguments: [String]) throws {
+        _ = try launchMode(for: arguments)
+    }
+
+    static func readCaptureInput(
+        descriptor: Int32 = STDIN_FILENO,
+        maximumBytes: Int = 1_048_576,
+        timeout: TimeInterval = 2
+    ) throws -> Data {
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        var input = Data()
+        var buffer = [UInt8](repeating: 0, count: 16_384)
+        while true {
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            guard remaining > 0 else { throw StartupError.captureInput("Timed out reading quota input") }
+            var event = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&event, 1, Int32(min(remaining * 1_000, 2_000).rounded(.up)))
+            if ready < 0, errno == EINTR { continue }
+            guard ready > 0 else { throw StartupError.captureInput("Unable to read quota input before timeout") }
+            guard event.revents & Int16(POLLERR | POLLNVAL) == 0 else {
+                throw StartupError.captureInput("Unable to read quota input")
+            }
+            let count = read(descriptor, &buffer, buffer.count)
+            if count < 0, errno == EINTR { continue }
+            guard count >= 0 else { throw StartupError.captureInput("Unable to read quota input") }
+            if count == 0 { return input }
+            guard input.count + count <= maximumBytes else {
+                throw StartupError.captureInput("Quota input exceeds the size limit")
+            }
+            input.append(contentsOf: buffer.prefix(count))
         }
     }
 
     enum StartupError: LocalizedError {
         case unsupportedOption(String)
         case lockFailure(String, Int32)
+        case captureInput(String)
 
         var errorDescription: String? {
             switch self {
@@ -20,6 +62,8 @@ enum ApplicationStartup {
                 return "Unsupported command-line option: \(option)"
             case .lockFailure(let operation, let code):
                 return "Cannot \(operation) the application instance lock: \(String(cString: strerror(code)))"
+            case .captureInput(let message):
+                return message
             }
         }
     }

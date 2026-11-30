@@ -37,6 +37,7 @@ A lightweight macOS menu bar app for monitoring Codex, Claude, Grok, and OpenCod
 - **Claude Monitoring** — Import local Claude OAuth credentials, refresh rotated tokens, and show 5-hour/weekly limits
 - **Grok Monitoring** — Read local Grok billing data or the shared weekly quota from a grok.com browser session
 - **OpenCode Go Monitoring** — Show authoritative 5-hour, weekly, and monthly quotas from the official OpenCode usage API or signed-in dashboard
+- Antigravity quotas from existing agy status-line snapshots, with [passive collection only](docs/antigravity-passive-quota.md).
 - **Provider-Aware UI** — Distinguish Codex, Claude, Grok, and OpenCode Go accounts with provider-specific forms
 - **Codex Reset Radar** — Track community reset forecasts and confirmed future reset times from Codex Reset Observatory
 - **Multi-Language** — English, 简体中文, 繁體中文, 日本語

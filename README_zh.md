@@ -35,6 +35,7 @@
 - **5 小时额度定时刷新 (Beta)** — 每天在指定时间用极简、最低思考请求启动新的 5 小时窗口；高级设置支持不同账号单独启停、设置时间和选择轻量模型
 - **自动账户同步** — 启动时自动检测本地 Codex 账户并添加
 - **OpenCode Go 监控** — 从 OpenCode 官方用量 API 或登录后的官网看板获取真实的 5 小时、周和月额度
+- Anti Gravity 额度：接收现有 agy 状态栏输出，[只做被动同步](docs/antigravity-passive-quota.md)，不调用额度接口或读取登录凭据。
 - **Codex Reset Radar** — 从 Codex Reset Observatory 获取社区重置预测和已确认的下一次重置时间
 - **多语言** — English、中文、日本語
 - **版本更新提醒** — GitHub 有新版本时自动提醒
