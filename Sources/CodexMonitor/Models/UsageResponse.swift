@@ -55,6 +55,19 @@ struct UsageResponse: Codable {
 }
 
 extension UsageResponse {
+    func withPlanType(_ newPlanType: String) -> UsageResponse {
+        var copy = UsageResponse(
+            planType: newPlanType,
+            rateLimit: rateLimit,
+            credits: credits,
+            rateLimitReachedType: rateLimitReachedType,
+            spendControl: spendControl,
+            rateLimitResetCredits: rateLimitResetCredits
+        )
+        copy.fetchMetadata = fetchMetadata
+        return copy
+    }
+
     var displayPlanType: String {
         let normalizedPlanType = planType
             .lowercased()
@@ -65,7 +78,31 @@ extension UsageResponse {
             return "Pro 5x"
         case "pro":
             return "Pro 20x"
+        case "ultra", "grokultra", "xultra", "subscriptiontiergrokultra", "subscriptiontierultra":
+            return "Ultra"
+        case "heavy", "grokheavy", "supergrokheavy":
+            return "Heavy"
+        case "supergrok", "grokpro", "subscriptiontiergrokpro":
+            return "SuperGrok"
+        case "supergroklite":
+            return "SuperGrok Lite"
+        case "supergrokplus":
+            return "SuperGrok Plus"
+        case "super", "groksuper", "xsuper", "subscriptiontiergroksuper", "subscriptiontiersuper":
+            return "Super"
         default:
+            let upper = planType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if upper.hasPrefix("SUBSCRIPTION_TIER_") {
+                var cleaned = String(upper.dropFirst("SUBSCRIPTION_TIER_".count))
+                for prefix in ["GROK_", "X_"] where cleaned.hasPrefix(prefix) {
+                    cleaned = String(cleaned.dropFirst(prefix.count))
+                }
+                let readable = cleaned
+                    .split(whereSeparator: { $0 == "_" || $0 == "-" })
+                    .map { $0.lowercased().localizedCapitalized }
+                    .joined(separator: " ")
+                if !readable.isEmpty { return readable }
+            }
             return planType.localizedCapitalized
         }
     }

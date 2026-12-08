@@ -10,7 +10,14 @@ struct PlanDisplayNameTests {
             ("ProLight", "Pro 5x"),
             ("pro-lite", "Pro 5x"),
             ("pro lite", "Pro 5x"),
-            ("team", "Team")
+            ("team", "Team"),
+            ("Ultra", "Ultra"),
+            ("SUBSCRIPTION_TIER_GROK_ULTRA", "Ultra"),
+            ("Super", "Super"),
+            ("SUBSCRIPTION_TIER_SUPER", "Super"),
+            ("SuperGrok", "SuperGrok"),
+            ("SUBSCRIPTION_TIER_GROK_PRO", "SuperGrok"),
+            ("supergrok_heavy", "Heavy")
         ]
 
         for (rawValue, expectedValue) in cases {

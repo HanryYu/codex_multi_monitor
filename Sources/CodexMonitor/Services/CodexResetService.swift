@@ -9,6 +9,8 @@ final class CodexResetService: ObservableObject {
     private let session: URLSession
     private let cacheURL: URL?
     private let currentURL = URL(string: "https://codex.gussuriworks.com/api/current?locale=en")!
+    private let lunarWerxForecastURL = URL(string: "https://codex.lunarwerx.com/api/v1/forecast")!
+    private let lunarWerxStatsURL = URL(string: "https://codex.lunarwerx.com/api/v1/stats")!
     private var lastAttemptAt: Date?
     private var lastSuccessfulAt: Date?
 
@@ -52,12 +54,31 @@ final class CodexResetService: ObservableObject {
         defer { isLoading = false }
 
         do {
-            let response: CodexResetObservatoryResponse = try await fetch(
+            async let observatoryTask: CodexResetObservatoryResponse = fetch(
                 currentURL,
                 cachePolicy: cachePolicy,
-                forceFresh: forceFresh
+                forceFresh: forceFresh,
+                timeout: 15
             )
-            let refreshedSnapshot = try response.makeSnapshot()
+            async let lunarForecastTask: LunarWerxForecastResponse? = fetchOptional(
+                lunarWerxForecastURL,
+                cachePolicy: cachePolicy,
+                timeout: 8
+            )
+            async let lunarStatsTask: LunarWerxStatsResponse? = fetchOptional(
+                lunarWerxStatsURL,
+                cachePolicy: cachePolicy,
+                timeout: 8
+            )
+
+            let response = try await observatoryTask
+            var refreshedSnapshot = try response.makeSnapshot()
+            let (lunarForecast, lunarStats) = await (lunarForecastTask, lunarStatsTask)
+            refreshedSnapshot.communityReference = CodexResetCommunityReference.fromLunarWerx(
+                forecast: lunarForecast,
+                stats: lunarStats
+            ) ?? snapshot?.communityReference
+
             let savedAt = Date()
             snapshot = refreshedSnapshot
             lastSuccessfulAt = savedAt
@@ -75,7 +96,8 @@ final class CodexResetService: ObservableObject {
     private func fetch<Value: Decodable>(
         _ url: URL,
         cachePolicy: URLRequest.CachePolicy,
-        forceFresh: Bool
+        forceFresh: Bool,
+        timeout: TimeInterval = 15
     ) async throws -> Value {
         let requestURL: URL
         if forceFresh, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
@@ -86,10 +108,10 @@ final class CodexResetService: ObservableObject {
         }
 
         var request = URLRequest(url: requestURL)
-        request.timeoutInterval = 15
+        request.timeoutInterval = timeout
         request.cachePolicy = cachePolicy
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("CodexMonitor/\(AppVersion.current)", forHTTPHeaderField: "User-Agent")
+        request.setValue("CodexMonitor/\(AppVersion.current) (https://github.com/HanryYu/codex_multi_monitor)", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
@@ -99,6 +121,14 @@ final class CodexResetService: ObservableObject {
             throw CodexResetServiceError.httpStatus(http.statusCode)
         }
         return try JSONDecoder().decode(Value.self, from: data)
+    }
+
+    private func fetchOptional<Value: Decodable>(
+        _ url: URL,
+        cachePolicy: URLRequest.CachePolicy,
+        timeout: TimeInterval
+    ) async -> Value? {
+        try? await fetch(url, cachePolicy: cachePolicy, forceFresh: false, timeout: timeout)
     }
 
     private static func loadCache(from url: URL?) -> CodexResetCacheEntry? {

@@ -10,6 +10,7 @@ struct MenuBarQuotaSettingsView: View {
     @State private var appearance = MenuBarQuotaAppearance()
     @State private var sourceRows: [MenuBarQuotaSource?] = []
     @State private var sourceQuotaWindows: [MenuBarQuotaSource: MenuBarQuotaWindow] = [:]
+    @State private var displayOrderRevision = 0
 
     private var availableAccounts: [Account] {
         accountStore.accounts.filter { !$0.isHidden }
@@ -20,8 +21,21 @@ struct MenuBarQuotaSettingsView: View {
     }
 
     private var availableSources: [MenuBarQuotaSource] {
-        availableAccountIDs.map(MenuBarQuotaSource.account)
-            + AntigravityQuotaGroup.allCases.map(MenuBarQuotaSource.antigravity)
+        _ = displayOrderRevision
+        let visibleIDs = Set(availableAccountIDs)
+        let ordered = AccountDisplayOrder.orderedVisibleItems(
+            allAccountIDs: accountStore.accounts.map(\.id),
+            visibleAccountIDs: visibleIDs,
+            includeAntigravity: true
+        )
+        return ordered.flatMap { item -> [MenuBarQuotaSource] in
+            switch item {
+            case .account(let id):
+                return [.account(id)]
+            case .antigravity:
+                return AntigravityQuotaGroup.allCases.map(MenuBarQuotaSource.antigravity)
+            }
+        }
     }
 
     private var hasAntigravitySelection: Bool {
@@ -79,6 +93,10 @@ struct MenuBarQuotaSettingsView: View {
         }
         .onAppear(perform: loadPreferences)
         .onReceive(NotificationCenter.default.publisher(for: .menuBarTextChanged)) { _ in
+            loadSourceQuotaWindows()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .accountDisplayOrderChanged)) { _ in
+            displayOrderRevision &+= 1
             loadSourceQuotaWindows()
         }
         .onChange(of: availabilitySignature) { _, _ in

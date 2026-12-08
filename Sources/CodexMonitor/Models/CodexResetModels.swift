@@ -8,7 +8,7 @@ struct CodexResetSchedule: Equatable {
     let isApproximate: Bool
 
     func isActive(at date: Date) -> Bool {
-        announcedAt <= date && date <= expectedAt.addingTimeInterval(2 * 60 * 60)
+        announcedAt <= date && date <= expectedAt.addingTimeInterval(30 * 60)
     }
 }
 
@@ -20,15 +20,23 @@ struct CodexResetForecast: Codable, Equatable {
     let confidenceNote: String?
     let lastResetAt: String?
     let officialSignal: OfficialSignal?
+    var regularResetExpectedAt: String? = nil
+    var latestResetTitle: String? = nil
+    var latestResetScope: String? = nil
+    var operationalStatus: String? = nil
 
     struct Probabilities: Codable, Equatable {
+        var rounded12h: Int? = nil
         let rounded24h: Int
         let rounded48h: Int
+        var rounded72h: Int? = nil
         let commitmentFloorPercent: Int?
 
         enum CodingKeys: String, CodingKey {
+            case rounded12h = "rounded_12h"
             case rounded24h = "rounded_24h"
             case rounded48h = "rounded_48h"
+            case rounded72h = "rounded_72h"
             case commitmentFloorPercent = "commitment_floor_percent"
         }
     }
@@ -77,6 +85,10 @@ struct CodexResetForecast: Codable, Equatable {
         case confidenceNote = "confidence_note"
         case lastResetAt = "last_reset_at"
         case officialSignal = "official_signal"
+        case regularResetExpectedAt = "regular_reset_expected_at"
+        case latestResetTitle = "latest_reset_title"
+        case latestResetScope = "latest_reset_scope"
+        case operationalStatus = "operational_status"
     }
 }
 
@@ -172,12 +184,27 @@ struct CodexResetFeed: Codable, Equatable {
     }
 }
 
+struct CodexResetCommunityReference: Codable, Equatable {
+    let sourceName: String
+    let sourceURL: URL
+    let headline: String?
+    let probability6h: Int?
+    let probability24h: Int?
+    let totalResets: Int?
+    let resetsLast30Days: Int?
+    let recentMedianGapDays: Double?
+    let lastResetAt: String?
+}
+
 struct CodexResetSnapshot: Codable, Equatable {
     let forecast: CodexResetForecast
     let feed: CodexResetFeed
+    var communityReference: CodexResetCommunityReference? = nil
 
+    var probability12h: Int? { forecast.probabilities.rounded12h }
     var probability24h: Int { forecast.probabilities.rounded24h }
     var probability48h: Int { forecast.probabilities.rounded48h }
+    var probability72h: Int? { forecast.probabilities.rounded72h }
 
     var activeSignal: CodexResetFeed.Signal? {
         resolvedActiveSignal()
@@ -213,8 +240,22 @@ struct CodexResetSnapshot: Codable, Equatable {
         return status == "confirmed" || result == "reset_observed" ? signal : nil
     }
 
+    func recentConfirmedResetDate(at date: Date = Date()) -> Date? {
+        if let signal = resolvedConfirmedActiveSignal(at: date),
+           let signalDate = signal.at.codexResetDate {
+            return signalDate
+        }
+        if let lastResetDate = forecast.lastResetAt?.codexResetDate {
+            let age = date.timeIntervalSince(lastResetDate)
+            if age >= 0 && age <= 24 * 60 * 60 {
+                return lastResetDate
+            }
+        }
+        return nil
+    }
+
     func hasRecentConfirmedReset(at date: Date = Date()) -> Bool {
-        resolvedConfirmedActiveSignal(at: date) != nil
+        recentConfirmedResetDate(at: date) != nil
     }
 
     var latestTweet: CodexResetFeed.Tweet? {
@@ -232,11 +273,17 @@ struct CodexResetSnapshot: Codable, Equatable {
     }
 
     func resetSchedule(at date: Date = Date()) -> CodexResetSchedule? {
+        let lastCompletedReset = forecast.lastResetAt?.codexResetDate
+
         if let signal = forecast.officialSignal,
            signal.isCurrent(at: date),
            let expectedAt = signal.window?.endAt?.codexResetDate {
+            let announcedAt = signal.at.codexResetDate ?? date
+            if let lastCompletedReset, lastCompletedReset >= announcedAt {
+                return nil
+            }
             return CodexResetSchedule(
-                announcedAt: signal.at.codexResetDate ?? date,
+                announcedAt: announcedAt,
                 expectedAt: expectedAt,
                 sourceURL: signal.url,
                 originalTimeLabel: signal.window?.label ?? "Official reset window",
@@ -248,11 +295,16 @@ struct CodexResetSnapshot: Codable, Equatable {
             .filter { $0.kind.lowercased() == "signal" }
             .sorted { ($0.at.codexResetDate ?? .distantPast) > ($1.at.codexResetDate ?? .distantPast) }
             .compactMap(CodexResetScheduleParser.parse)
-            .first { $0.isActive(at: date) }
+            .first { schedule in
+                guard schedule.isActive(at: date) else { return false }
+                if let lastCompletedReset, lastCompletedReset >= schedule.announcedAt {
+                    return false
+                }
+                return true
+            }
     }
 
     func primaryProbability24h(at date: Date = Date()) -> Int {
-        if hasRecentConfirmedReset(at: date) { return 100 }
         if let schedule = resetSchedule(at: date),
            schedule.expectedAt <= date.addingTimeInterval(24 * 60 * 60) {
             return 100
@@ -265,7 +317,6 @@ struct CodexResetSnapshot: Codable, Equatable {
     }
 
     func primaryProbability48h(at date: Date = Date()) -> Int {
-        if hasRecentConfirmedReset(at: date) { return 100 }
         if let schedule = resetSchedule(at: date),
            schedule.expectedAt <= date.addingTimeInterval(48 * 60 * 60) {
             return 100
@@ -302,12 +353,29 @@ struct CodexResetObservatoryResponse: Decodable, Equatable {
     struct ViewModel: Decodable, Equatable {
         let status: String
         let expectation: String
+        let probability12h: Double?
         let probability24h: Double?
         let probability48h: Double?
+        let probability72h: Double?
         let lastUpdated: String?
+        let regularResetForecast: RegularResetForecast?
         let activeWindow: ActiveWindow
         let displayReasoningSummary: String?
+        let codexOperationalStatus: String?
+        let latestWindow: LatestWindow?
         let recentHistory: [HistoryItem]
+
+        struct RegularResetForecast: Decodable, Equatable {
+            let expectedAt: String?
+            let remaining: String?
+        }
+
+        struct LatestWindow: Decodable, Equatable {
+            let title: String?
+            let summary: String?
+            let scope: String?
+            let closedAt: String?
+        }
 
         struct ActiveWindow: Decodable, Equatable {
             let active: Bool
@@ -446,14 +514,20 @@ struct CodexResetObservatoryResponse: Decodable, Equatable {
                 mode: isForcedNotice ? "announced" : "model",
                 updatedAt: viewModel.lastUpdated ?? checkedAt,
                 probabilities: .init(
+                    rounded12h: viewModel.probability12h.map(Self.percentage),
                     rounded24h: Self.percentage(raw24h),
                     rounded48h: Self.percentage(raw48h),
+                    rounded72h: viewModel.probability72h.map(Self.percentage),
                     commitmentFloorPercent: nil
                 ),
                 confidence: viewModel.expectation.lowercased(),
                 confidenceNote: viewModel.displayReasoningSummary,
-                lastResetAt: latestGlobalResetAt,
-                officialSignal: officialSignal
+                lastResetAt: latestGlobalResetAt ?? viewModel.latestWindow?.closedAt,
+                officialSignal: officialSignal,
+                regularResetExpectedAt: viewModel.regularResetForecast?.expectedAt,
+                latestResetTitle: viewModel.latestWindow?.title?.nonEmpty,
+                latestResetScope: viewModel.latestWindow?.scope?.nonEmpty,
+                operationalStatus: viewModel.codexOperationalStatus?.nonEmpty
             ),
             feed: CodexResetFeed(
                 fetchedAt: checkedAt,
@@ -518,6 +592,52 @@ enum CodexResetObservatoryMappingError: LocalizedError {
         case .missingProbabilities:
             return "Codex Reset Observatory response is missing forecast probabilities"
         }
+    }
+}
+
+struct LunarWerxForecastResponse: Decodable, Equatable {
+    let headline: String?
+    let lastResetAt: String?
+    let next24Hours: ProbabilityWindow?
+    let nearTerm: ProbabilityWindow?
+
+    struct ProbabilityWindow: Decodable, Equatable {
+        let probability: Double?
+    }
+}
+
+struct LunarWerxStatsResponse: Decodable, Equatable {
+    let totalResets: Int?
+    let lastResetAt: String?
+    let resetsLast30Days: Int?
+    let gaps: Gaps?
+
+    struct Gaps: Decodable, Equatable {
+        let recentMedianDays: Double?
+    }
+}
+
+extension CodexResetCommunityReference {
+    static func fromLunarWerx(
+        forecast: LunarWerxForecastResponse?,
+        stats: LunarWerxStatsResponse?
+    ) -> CodexResetCommunityReference? {
+        guard forecast != nil || stats != nil else { return nil }
+        let percent: (Double?) -> Int? = { value in
+            guard let value, value.isFinite else { return nil }
+            return min(100, max(0, Int((value * 100).rounded())))
+        }
+        return CodexResetCommunityReference(
+            sourceName: "LunarWerx",
+            sourceURL: URL(string: "https://codex.lunarwerx.com")!,
+            headline: forecast?.headline?.nonEmpty,
+            probability6h: percent(forecast?.nearTerm?.probability),
+            probability24h: percent(forecast?.next24Hours?.probability),
+            totalResets: stats?.totalResets,
+            resetsLast30Days: stats?.resetsLast30Days,
+            recentMedianGapDays: stats?.gaps?.recentMedianDays,
+            lastResetAt: forecast?.lastResetAt ?? stats?.lastResetAt
+        )
     }
 }
 

@@ -5,18 +5,22 @@ final class GrokUsageService {
     static let shared = GrokUsageService()
     private let session: URLSession
     private let sleep: (TimeInterval) async throws -> Void
+    private let resolveSubscriptionTier: Bool
 
     init(session: URLSession? = nil,
          sleep: @escaping (TimeInterval) async throws -> Void = { delay in
              try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-         }) {
+         },
+         resolveSubscriptionTier: Bool? = nil) {
         if let session {
             self.session = session
+            self.resolveSubscriptionTier = resolveSubscriptionTier ?? false
         } else {
             let config = URLSessionConfiguration.ephemeral
             config.httpCookieStorage = nil
             config.requestCachePolicy = .reloadIgnoringLocalCacheData
             self.session = URLSession(configuration: config, delegate: GrokRedirectGuard(), delegateQueue: nil)
+            self.resolveSubscriptionTier = resolveSubscriptionTier ?? true
         }
         self.sleep = sleep
     }
@@ -29,26 +33,96 @@ final class GrokUsageService {
 
     func fetchUsage(authToken: String) async throws -> UsageResponse {
         if Self.isCookieCredential(authToken) {
-            return try await fetch(authToken: authToken, source: .webCookie)
+            let webUsage = try await fetch(authToken: authToken, source: .webCookie)
+            return await enrichPlanTypeIfNeeded(webUsage, authToken: authToken, preferredPlan: nil)
         }
         let credits = try await fetch(authToken: authToken, source: .credits)
-        guard credits.rateLimit == nil else { return credits }
+        let preferredPlan = GrokBillingUsageDecoder.isGenericPlanType(credits.planType) ? nil : credits.planType
+        guard credits.rateLimit == nil else {
+            return await enrichPlanTypeIfNeeded(credits, authToken: authToken, preferredPlan: preferredPlan)
+        }
         // Unified billing may omit the weekly percentage. Ask the same account's
         // web billing before falling back to a distinctly monthly subscription budget.
         do {
-            return try await fetch(authToken: authToken, source: .webBearer)
+            let webUsage = try await fetch(authToken: authToken, source: .webBearer)
+            return await enrichPlanTypeIfNeeded(webUsage, authToken: authToken, preferredPlan: preferredPlan)
         } catch {
             if case APIError.unauthorized = error { throw error }
             try Task.checkCancellation()
         }
         do {
             let monthly = try await fetch(authToken: authToken, source: .monthly)
-            if monthly.rateLimit != nil { return monthly }
+            if monthly.rateLimit != nil {
+                return await enrichPlanTypeIfNeeded(monthly, authToken: authToken, preferredPlan: preferredPlan)
+            }
         } catch {
             if case APIError.unauthorized = error { throw error }
             try Task.checkCancellation()
         }
-        return credits // No surface published usage; never fabricate 0%.
+        return await enrichPlanTypeIfNeeded(credits, authToken: authToken, preferredPlan: preferredPlan)
+    }
+
+    private func enrichPlanTypeIfNeeded(
+        _ response: UsageResponse,
+        authToken: String,
+        preferredPlan: String?
+    ) async -> UsageResponse {
+        if !GrokBillingUsageDecoder.isGenericPlanType(response.planType) {
+            return response
+        }
+        if let preferredPlan {
+            return response.withPlanType(preferredPlan)
+        }
+        guard resolveSubscriptionTier,
+              let resolvedTier = await fetchSubscriptionTier(authToken: authToken) else {
+            return response
+        }
+        return response.withPlanType(resolvedTier)
+    }
+
+    private func fetchSubscriptionTier(authToken: String) async -> String? {
+        guard let request = try? makeSubscriptionsRequest(authToken: authToken) else { return nil }
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  http.statusCode == 200,
+                  data.count <= 512_000 else {
+                return nil
+            }
+            return GrokBillingUsageDecoder.decodeSubscriptionTier(from: data)
+        } catch {
+            return nil
+        }
+    }
+
+    private func makeSubscriptionsRequest(authToken: String) throws -> URLRequest {
+        var token = authToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isCookie = Self.isCookieCredential(token)
+        var request = URLRequest(url: URL(string: "https://grok.com/rest/subscriptions")!)
+        request.timeoutInterval = 5
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("https://grok.com", forHTTPHeaderField: "Origin")
+        request.setValue("https://grok.com/?_s=billing", forHTTPHeaderField: "Referer")
+        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", forHTTPHeaderField: "User-Agent")
+        if isCookie {
+            if token.lowercased().hasPrefix("cookie:") {
+                token = String(token.dropFirst(7)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            guard !token.isEmpty else { throw APIError.invalidResponse }
+            request.setValue(token, forHTTPHeaderField: "Cookie")
+        } else {
+            if token.lowercased().hasPrefix("authorization:") {
+                token = String(token.dropFirst(14)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if token.lowercased().hasPrefix("bearer ") {
+                token = String(token.dropFirst(7)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            guard !token.isEmpty else { throw APIError.invalidResponse }
+            request.setValue(Self.installedGrokVersion(), forHTTPHeaderField: "x-grok-client-version")
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        return request
     }
 
     private func fetch(authToken: String, source: Source) async throws -> UsageResponse {

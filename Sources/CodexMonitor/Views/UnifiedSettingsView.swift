@@ -182,6 +182,15 @@ struct AccountManagementContentView: View {
     @State private var accountRefreshResults: [UUID: WeeklyQuotaAccountRefreshResult] = [:]
     @State private var reconnectingAccountIDs: Set<UUID> = []
     @State private var accountReconnectResults: [UUID: AccountReconnectResult] = [:]
+    @State private var displayOrderRevision = 0
+
+    private var managementItems: [AccountDisplayItem] {
+        _ = displayOrderRevision
+        return AccountDisplayOrder.orderedItems(
+            accountIDs: accountStore.accounts.map(\.id),
+            includeAntigravity: antigravityQuota.isConfigured
+        )
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -236,36 +245,45 @@ struct AccountManagementContentView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
+                let items = managementItems
+                let accountsByID = Dictionary(uniqueKeysWithValues: accountStore.accounts.map { ($0.id, $0) })
                 List {
-                    ForEach(Array(accountStore.accounts.enumerated()), id: \.element.id) { index, account in
-                        AccountSettingsRow(
-                            account: account,
-                            status: accountStatus(for: account),
-                            showDivider: index != accountStore.accounts.count - 1 || antigravityQuota.isConfigured,
-                            isRefreshingQuota: refreshingAccountIDs.contains(account.id),
-                            isQueuedForRefresh: accountStore.queuedWeeklyRefreshAccountIDs.contains(account.id),
-                            refreshResult: accountRefreshResults[account.id],
-                            isReconnecting: reconnectingAccountIDs.contains(account.id),
-                            reconnectResult: accountReconnectResults[account.id],
-                            refreshQuotaAction: { forceRefreshWeeklyQuota(for: account) },
-                            reconnectAction: { reconnect(account) },
-                            editAction: { editingAccount = account },
-                            hideAction: { accountStore.setAccountHidden(!account.isHidden, id: account.id) },
-                            deleteAction: { accountPendingDeletion = account }
-                        )
-                        .listRowInsets(EdgeInsets())
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(SettingsPalette.canvas)
-                        .moveDisabled(refreshingAccountIDs.contains(account.id))
-                    }
-                    .onMove(perform: accountStore.moveAccounts(fromOffsets:toOffset:))
-                    if antigravityQuota.isConfigured {
-                        AntigravityAccountRow(monitor: antigravityQuota)
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        let showDivider = index != items.count - 1
+                        switch item {
+                        case .account(let accountID):
+                            if let account = accountsByID[accountID] {
+                                AccountSettingsRow(
+                                    account: account,
+                                    status: accountStatus(for: account),
+                                    showDivider: showDivider,
+                                    isRefreshingQuota: refreshingAccountIDs.contains(account.id),
+                                    isQueuedForRefresh: accountStore.queuedWeeklyRefreshAccountIDs.contains(account.id),
+                                    refreshResult: accountRefreshResults[account.id],
+                                    isReconnecting: reconnectingAccountIDs.contains(account.id),
+                                    reconnectResult: accountReconnectResults[account.id],
+                                    refreshQuotaAction: { forceRefreshWeeklyQuota(for: account) },
+                                    reconnectAction: { reconnect(account) },
+                                    editAction: { editingAccount = account },
+                                    hideAction: { accountStore.setAccountHidden(!account.isHidden, id: account.id) },
+                                    deleteAction: { accountPendingDeletion = account }
+                                )
+                                .listRowInsets(EdgeInsets())
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(SettingsPalette.canvas)
+                                .moveDisabled(refreshingAccountIDs.contains(account.id))
+                            }
+                        case .antigravity:
+                            AntigravityAccountRow(
+                                monitor: antigravityQuota,
+                                showDivider: showDivider
+                            )
                             .listRowInsets(EdgeInsets())
                             .listRowSeparator(.hidden)
                             .listRowBackground(SettingsPalette.canvas)
-                            .moveDisabled(true)
+                        }
                     }
+                    .onMove(perform: moveManagementItems(fromOffsets:toOffset:))
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
@@ -278,6 +296,9 @@ struct AccountManagementContentView: View {
         .onDisappear { antigravityQuota.stop() }
         .onReceive(NotificationCenter.default.publisher(for: .menuBarTextChanged)) { _ in
             antigravityQuota.refresh(force: true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .accountDisplayOrderChanged)) { _ in
+            displayOrderRevision &+= 1
         }
         .sheet(isPresented: $showingAddForm) {
             AddAccountSheet(accountStore: accountStore, isPresented: $showingAddForm)
@@ -299,6 +320,17 @@ struct AccountManagementContentView: View {
                 secondaryButton: .cancel(Text(L10n.cancel))
             )
         }
+    }
+
+    private func moveManagementItems(fromOffsets source: IndexSet, toOffset destination: Int) {
+        guard !source.isEmpty else { return }
+        let orderedAccountIDs = AccountDisplayOrder.move(
+            items: managementItems,
+            fromOffsets: source,
+            toOffset: destination
+        )
+        accountStore.reorderAccounts(byOrderedIDs: orderedAccountIDs)
+        displayOrderRevision &+= 1
     }
 
     func maskedToken(_ token: String) -> String {

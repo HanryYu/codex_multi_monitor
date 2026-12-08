@@ -118,6 +118,22 @@ enum APIError: LocalizedError {
         do { _ = try await cancelled.fetchUsage(authToken: "test-token"); preconditionFailure("Cancellation should stop retry") }
         catch is CancellationError { }
         precondition(requests.count == 1)
+        let resolvedService = GrokUsageService(
+            session: URLSession(configuration: config),
+            sleep: { delays.append($0) },
+            resolveSubscriptionTier: true
+        )
+        let ultraSub = Data(#"{"subscriptions":[{"status":"active","subscriptionTier":"SUBSCRIPTION_TIER_GROK_ULTRA"}]}"#.utf8)
+        replies([(200, rawWeb, [:]), (200, ultraSub, [:])])
+        let webWithTier = try await resolvedService.fetchUsage(authToken: "sso=web-session")
+        precondition(webWithTier.planType == "Ultra")
+        precondition(requests[1].url?.absoluteString == "https://grok.com/rest/subscriptions")
+
+        let noPercentWithSuper = Data(#"{"config":{"subscriptionTier":"SUBSCRIPTION_TIER_SUPER","currentPeriod":{"type":"WEEKLY","end":"2030-01-01T00:00:00Z"}}}"#.utf8)
+        replies([(200, noPercentWithSuper, [:]), (200, rawWeb, [:])])
+        let preservedTier = try await resolvedService.fetchUsage(authToken: "test-token")
+        precondition(preservedTier.planType == "Super" && requests.count == 2)
+
         print("Grok usage routing, transient retry, gRPC status, fallback and cancellation tests passed")
     }
 

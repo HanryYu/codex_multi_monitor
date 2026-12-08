@@ -1,6 +1,6 @@
+import AppKit
 import SwiftUI
 
-/// Each opening gets a new request, including reopening the same account after manual scrolling.
 final class MenuBarAccountNavigation: ObservableObject {
     static let antigravityAnchor = "antigravity-quota"
 
@@ -8,9 +8,16 @@ final class MenuBarAccountNavigation: ObservableObject {
         let id = UUID()
         let accountID: UUID?
         var antigravity = false
+        let createdAt = Date()
+
+        var target: AnyHashable? {
+            if antigravity { return MenuBarAccountNavigation.antigravityAnchor }
+            return accountID
+        }
     }
 
     @Published private(set) var request = Request(accountID: nil)
+    private var alignedOnShowRequestID: UUID?
 
     func focus(accountID: UUID?) {
         request = Request(accountID: accountID)
@@ -18,6 +25,16 @@ final class MenuBarAccountNavigation: ObservableObject {
 
     func focusAntigravity() {
         request = Request(accountID: nil, antigravity: true)
+    }
+
+    func consumePopoverShowAlignment(for current: Request) -> AnyHashable? {
+        guard alignedOnShowRequestID != current.id,
+              let target = current.target,
+              Date().timeIntervalSince(current.createdAt) < 0.5 else {
+            return nil
+        }
+        alignedOnShowRequestID = current.id
+        return target
     }
 }
 
@@ -31,23 +48,27 @@ struct AccountFocusScrollView<Content: View>: View {
                 content()
             }
             .task(id: navigation.request) {
-                let target: AnyHashable
-                if navigation.request.antigravity {
-                    target = MenuBarAccountNavigation.antigravityAnchor
-                } else if let accountID = navigation.request.accountID {
-                    target = accountID
-                } else {
-                    return
-                }
-                // Let the popover and account cards complete their first layout before scrolling.
+                guard let target = navigation.request.target else { return }
                 await Task.yield()
                 guard !Task.isCancelled else { return }
-                var transaction = Transaction(animation: nil)
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    proxy.scrollTo(target, anchor: .top)
+                scrollWithoutAnimation(proxy: proxy, target: target)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSPopover.didShowNotification)) { _ in
+                let request = navigation.request
+                guard let target = navigation.consumePopoverShowAlignment(for: request) else { return }
+                DispatchQueue.main.async {
+                    guard navigation.request.id == request.id else { return }
+                    scrollWithoutAnimation(proxy: proxy, target: target)
                 }
             }
+        }
+    }
+
+    private func scrollWithoutAnimation(proxy: ScrollViewProxy, target: AnyHashable) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            proxy.scrollTo(target, anchor: .top)
         }
     }
 }

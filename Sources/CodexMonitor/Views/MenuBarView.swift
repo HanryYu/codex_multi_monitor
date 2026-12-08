@@ -810,6 +810,7 @@ struct MenuBarView: View {
     @State private var showResetRadar = true
     @State private var showQuotaAllowanceSummary = true
     @State private var hasAntigravitySelection = false
+    @State private var displayOrderRevision = 0
 
     private var showsAntigravityQuota: Bool {
         antigravityQuota.isVisible || hasAntigravitySelection
@@ -819,28 +820,40 @@ struct MenuBarView: View {
         accountStore.accounts.filter { !$0.isHidden }
     }
 
+    private var orderedVisibleItems: [AccountDisplayItem] {
+        _ = displayOrderRevision
+        return AccountDisplayOrder.orderedVisibleItems(
+            allAccountIDs: accountStore.accounts.map(\.id),
+            visibleAccountIDs: Set(visibleAccounts.map(\.id)),
+            includeAntigravity: showsAntigravityQuota
+        )
+    }
+
+    private var showsAccountsList: Bool {
+        showsAntigravityQuota || (!accountStore.accounts.isEmpty && !visibleAccounts.isEmpty)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            if showResetRadar {
+            if showResetRadar && !showsAccountsList {
                 CodexResetRadarView(
                     service: codexResetService,
                     resetTimeFormat: resetTimeFormat
                 )
                     .padding(.horizontal, 12)
                     .padding(.top, 10)
+                    .padding(.bottom, 4)
             }
 
             // Content
-            if showsAntigravityQuota {
+            if showsAccountsList {
                 accountsQuotaView
             } else if accountStore.isLoading && accountStore.accounts.isEmpty {
                 loadingPlaceholder
             } else if accountStore.accounts.isEmpty {
                 emptyStateView
-            } else if visibleAccounts.isEmpty {
-                hiddenAccountsEmptyState
             } else {
-                accountsQuotaView
+                hiddenAccountsEmptyState
             }
 
             // Footer
@@ -858,6 +871,8 @@ struct MenuBarView: View {
         }
         .onDisappear { antigravityQuota.stop() }
         .onReceive(NotificationCenter.default.publisher(for: NSPopover.didShowNotification)) { _ in
+            loadAntigravitySelection()
+            displayOrderRevision &+= 1
             antigravityQuota.start()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSPopover.didCloseNotification)) { _ in
@@ -878,6 +893,9 @@ struct MenuBarView: View {
         .onReceive(NotificationCenter.default.publisher(for: .menuBarTextChanged)) { _ in
             loadAntigravitySelection()
             antigravityQuota.refresh(force: true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .accountDisplayOrderChanged)) { _ in
+            displayOrderRevision &+= 1
         }
     }
 
@@ -985,18 +1003,18 @@ struct MenuBarView: View {
     // MARK: - Accounts Quota View (Gemini Canvas style — cards grid)
 
     private var accountsQuotaView: some View {
-        AccountFocusScrollView(navigation: accountNavigation) {
-            VStack(spacing: 8) {
-                if showsAntigravityQuota {
-                    AntigravityQuotaView(
-                        monitor: antigravityQuota,
-                        displayMode: displayMode,
+        let accountsByID = Dictionary(uniqueKeysWithValues: visibleAccounts.map { ($0.id, $0) })
+        return AccountFocusScrollView(navigation: accountNavigation) {
+            VStack(spacing: 0) {
+                if showResetRadar {
+                    CodexResetRadarView(
+                        service: codexResetService,
                         resetTimeFormat: resetTimeFormat
                     )
-                    .id(MenuBarAccountNavigation.antigravityAnchor)
+                    .padding(.top, 10)
+                    .padding(.bottom, 2)
                 }
 
-                // Loading indicator when refreshing
                 if accountStore.isLoading {
                     HStack(spacing: 6) {
                         ProgressView()
@@ -1005,146 +1023,167 @@ struct MenuBarView: View {
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 2)
+                    .padding(.top, 8)
+                    .padding(.bottom, 2)
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
 
-                ForEach(visibleAccounts) { account in
-                    let usageResult = accountStore.usageData[account.id]
-                    let resetCredits = resetCredits(for: account.id)
-                    let limited = usageResult.flatMap { result -> Bool? in
-                        if case .success(let u) = result { return isRateLimited(u) }
-                        return nil
-                    } ?? false
-
-                    VStack(spacing: 0) {
-                        // Account header: name + plan badge
-                        HStack(alignment: .center) {
-                            ProviderIconView(provider: account.provider, size: 18)
-
-                            Text(account.name)
-                                .font(.system(size: 11, weight: limited ? .semibold : .medium))
-                                .foregroundStyle(limited ? Color.secondary.opacity(0.68) : Color.primary.opacity(0.85))
-                                .strikethrough(limited, color: Color.secondary.opacity(0.45))
-                                .lineLimit(1)
-
-                            if let usageResult, case .success(let usage) = usageResult {
-                                Text(providerPlanLabel(account: account, usage: usage))
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .foregroundStyle(limited ? Color.secondary.opacity(0.58) : Color.orange)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background((limited ? Color.secondary : Color.orange).opacity(limited ? 0.06 : 0.12))
-                                    .clipShape(Capsule())
-                            }
-
-                            Spacer()
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.top, 10)
-                        .padding(.bottom, 7)
-
-                        // Quota cards content
-                        if let usageResult {
-                            switch usageResult {
-                            case .success(let usage):
-                                VStack(spacing: 0) {
-                                    if let metadata = usage.fetchMetadata, metadata.isStale {
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            if let retryAt = metadata.retryAt {
-                                                Text(L10n.claudeUsageRateLimited(retryAt: retryAt))
-                                            }
-                                            Text(L10n.cachedUsageAsOf(metadata.fetchedAt))
-                                        }
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(.orange)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.horizontal, 12)
-                                        .padding(.bottom, 8)
-                                    }
-                                    Group {
-                                        if account.provider == .openCodeGo {
-                                            OpenCodeGoQuotaView(
-                                                usage: usage,
-                                                displayMode: displayMode,
-                                                allowanceSummary: quotaAllowanceSummary(
-                                                    account: account,
-                                                    usage: usage
-                                                ),
-                                                isLimited: limited,
-                                                resetTimeFormat: resetTimeFormat
-                                            )
-                                        } else {
-                                            QuotaCardsGridView(
-                                                usage: usage,
-                                                displayMode: displayMode,
-                                                allowanceSummary: quotaAllowanceSummary(
-                                                    account: account,
-                                                    usage: usage
-                                                ),
-                                                isLimited: limited,
-                                                resetTimeFormat: resetTimeFormat
-                                            )
-                                        }
-                                    }
-                                    .padding(.horizontal, 8)
-                                    .padding(.bottom, 8)
-                                    .blur(radius: limited ? 1.5 : 0)
-                                    .overlay {
-                                        if limited {
-                                            LimitOverlayView(
-                                                usage: usage,
-                                                resetTimeFormat: resetTimeFormat
-                                            )
-                                            .padding(.horizontal, 8)
-                                            .padding(.bottom, 8)
-                                        }
-                                    }
-
-                                    if let resetCredits {
-                                        Divider().opacity(0.25)
-                                            .padding(.horizontal, 14)
-                                        ResetCreditsCompactView(
-                                            credits: resetCredits,
-                                            provider: account.provider,
-                                            resetTimeFormat: resetTimeFormat
-                                        )
-                                    }
-                                }
-                            case .failure(let error):
-                                HStack(spacing: 6) {
-                                    Image(systemName: "exclamationmark.triangle.fill")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(.red)
-                                    Text(error.localizedDescription)
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(.red)
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                            }
-                        } else {
-                            HStack(spacing: 6) {
-                                Image(systemName: "questionmark.circle")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.tertiary)
-                                Text(L10n.noData)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
+                ForEach(orderedVisibleItems) { item in
+                    switch item {
+                    case .antigravity:
+                        AntigravityQuotaView(
+                            monitor: antigravityQuota,
+                            displayMode: displayMode,
+                            resetTimeFormat: resetTimeFormat
+                        )
+                        .padding(.top, 8)
+                        .id(MenuBarAccountNavigation.antigravityAnchor)
+                    case .account(let accountID):
+                        if let account = accountsByID[accountID] {
+                            accountQuotaCard(account)
+                                .padding(.top, 8)
+                                .id(account.id)
                         }
                     }
-                    .menuBarGlassSurface(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .id(account.id)
                 }
             }
-            .padding(12)
-            .animation(.easeInOut(duration: 0.3), value: visibleAccounts.count)
+            .padding(.horizontal, 12)
+            .padding(.top, showResetRadar ? 0 : 4)
+            .padding(.bottom, 12)
+            .animation(.easeInOut(duration: 0.3), value: orderedVisibleItems)
             .menuBarGlassContainer()
         }
         .menuBarScrollEdgeTreatment()
+    }
+
+    private func accountQuotaCard(_ account: Account) -> some View {
+        let usageResult = accountStore.usageData[account.id]
+        let resetCredits = resetCredits(for: account.id)
+        let limited = usageResult.flatMap { result -> Bool? in
+            if case .success(let u) = result { return isRateLimited(u) }
+            return nil
+        } ?? false
+
+        return VStack(spacing: 0) {
+            HStack(alignment: .center) {
+                ProviderIconView(provider: account.provider, size: 18)
+
+                Text(account.name)
+                    .font(.system(size: 11, weight: limited ? .semibold : .medium))
+                    .foregroundStyle(limited ? Color.secondary.opacity(0.68) : Color.primary.opacity(0.85))
+                    .strikethrough(limited, color: Color.secondary.opacity(0.45))
+                    .lineLimit(1)
+
+                if let usageResult, case .success(let usage) = usageResult {
+                    Text(providerPlanLabel(account: account, usage: usage))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(limited ? Color.secondary.opacity(0.58) : Color.orange)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background((limited ? Color.secondary : Color.orange).opacity(limited ? 0.06 : 0.12))
+                        .clipShape(Capsule())
+                }
+
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 7)
+
+            if let usageResult {
+                switch usageResult {
+                case .success(let usage):
+                    VStack(spacing: 0) {
+                        if let metadata = usage.fetchMetadata, metadata.isStale {
+                            VStack(alignment: .leading, spacing: 3) {
+                                if let retryAt = metadata.retryAt {
+                                    Text(L10n.claudeUsageRateLimited(retryAt: retryAt))
+                                }
+                                Text(L10n.cachedUsageAsOf(metadata.fetchedAt))
+                            }
+                            .font(.system(size: 10))
+                            .foregroundStyle(.orange)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 8)
+                        }
+                        Group {
+                            if account.provider == .openCodeGo {
+                                OpenCodeGoQuotaView(
+                                    usage: usage,
+                                    displayMode: displayMode,
+                                    allowanceSummary: quotaAllowanceSummary(
+                                        account: account,
+                                        usage: usage
+                                    ),
+                                    isLimited: limited,
+                                    resetTimeFormat: resetTimeFormat
+                                )
+                            } else {
+                                QuotaCardsGridView(
+                                    usage: usage,
+                                    displayMode: displayMode,
+                                    allowanceSummary: quotaAllowanceSummary(
+                                        account: account,
+                                        usage: usage
+                                    ),
+                                    isLimited: limited,
+                                    resetTimeFormat: resetTimeFormat
+                                )
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 8)
+                        .blur(radius: limited ? 1.5 : 0)
+                        .overlay {
+                            if limited {
+                                LimitOverlayView(
+                                    usage: usage,
+                                    resetTimeFormat: resetTimeFormat
+                                )
+                                .padding(.horizontal, 8)
+                                .padding(.bottom, 8)
+                            }
+                        }
+
+                        if let resetCredits {
+                            Divider().opacity(0.25)
+                                .padding(.horizontal, 14)
+                            ResetCreditsCompactView(
+                                credits: resetCredits,
+                                provider: account.provider,
+                                resetTimeFormat: resetTimeFormat
+                            )
+                        }
+                    }
+                case .failure(let error):
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.red)
+                        Text(error.localizedDescription)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.red)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                }
+            } else {
+                HStack(spacing: 6) {
+                    Image(systemName: "questionmark.circle")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                    Text(L10n.noData)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+            }
+        }
+        .menuBarGlassSurface(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private var formattedRefreshTime: String {
@@ -1185,30 +1224,42 @@ struct MenuBarView: View {
 
     private var footerView: some View {
         VStack(spacing: 0) {
-            HStack {
-                Button(action: {
-                    WindowManager.shared.openSettingsWindow(initialTab: .preferences)
-                }) {
-                    Text(L10n.settings)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color.secondary)
+            Divider()
+                .opacity(0.24)
+
+            HStack(spacing: 6) {
+                MenuBarFooterButton(
+                    action: {
+                        WindowManager.shared.openSettingsWindow(initialTab: .preferences)
+                    }
+                ) { isHovering in
+                    HStack(spacing: 4) {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 11, weight: .medium))
+                        Text(L10n.settings)
+                            .font(.system(size: 11, weight: .medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(isHovering ? Color.primary : Color.secondary)
                 }
-                .buttonStyle(.plain)
+                .help(L10n.settings)
 
-                Spacer()
+                Spacer(minLength: 4)
 
-                Button(action: {
-                    antigravityQuota.refresh(force: true)
-                    Task { await accountStore.refreshAll() }
-                }) {
+                MenuBarFooterButton(
+                    isDisabled: accountStore.isLoading,
+                    action: {
+                        antigravityQuota.refresh(force: true)
+                        Task { await accountStore.refreshAll() }
+                    }
+                ) { isHovering in
                     HStack(spacing: 4) {
                         Text(formattedRefreshTime)
-                            .font(.system(size: 10).monospacedDigit())
-                            .foregroundStyle(Color.secondary.opacity(0.7))
+                            .font(.system(size: 10.5, weight: .regular).monospacedDigit())
+                            .lineLimit(1)
 
                         Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(Color.secondary.opacity(0.7))
+                            .font(.system(size: 10, weight: .semibold))
                             .rotationEffect(.degrees(accountStore.isLoading ? 360 : 0))
                             .animation(
                                 accountStore.isLoading
@@ -1217,27 +1268,58 @@ struct MenuBarView: View {
                                 value: accountStore.isLoading
                             )
                     }
+                    .foregroundStyle(isHovering ? Color.primary : Color.secondary.opacity(0.8))
                 }
-                .buttonStyle(.plain)
-                .disabled(accountStore.isLoading)
-            }
+                .help(L10n.refreshModels)
 
-            Divider().opacity(0.22).padding(.top, 7)
-
-            Button(action: {
-                NSApp.terminate(nil)
-            }) {
-                Text(L10n.quitCodexMonitor)
-                    .font(.system(size: 9))
-                    .foregroundStyle(Color.secondary.opacity(0.5))
+                MenuBarFooterButton(
+                    isDestructive: true,
+                    action: {
+                        NSApp.terminate(nil)
+                    }
+                ) { isHovering in
+                    Image(systemName: "power")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(isHovering ? Color.red : Color.secondary.opacity(0.75))
+                        .frame(width: 14, height: 14)
+                }
+                .help(L10n.quitCodexMonitor)
+                .accessibilityLabel(L10n.quitCodexMonitor)
             }
-            .buttonStyle(.plain)
-            .padding(.top, 4)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 9)
-        .padding(.bottom, 8)
-        .background(Color.primary.opacity(0.01))
+        .background(Color.primary.opacity(0.025))
+    }
+}
+
+private struct MenuBarFooterButton<Label: View>: View {
+    var isDisabled: Bool = false
+    var isDestructive: Bool = false
+    let action: () -> Void
+    @ViewBuilder let label: (Bool) -> Label
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            label(isHovering && !isDisabled)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 4)
+                .background {
+                    if isHovering && !isDisabled {
+                        Capsule()
+                            .fill(isDestructive ? Color.red.opacity(0.10) : Color.primary.opacity(0.07))
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .onHover { hovering in
+            withAnimation(.easeInOut(duration: 0.12)) {
+                isHovering = hovering
+            }
+        }
     }
 }
 
@@ -1254,7 +1336,7 @@ private extension View {
     @ViewBuilder
     func menuBarScrollEdgeTreatment() -> some View {
         if #available(macOS 26.0, *) {
-            scrollEdgeEffectStyle(.soft, for: .top)
+            scrollEdgeEffectStyle(.soft, for: .vertical)
         } else {
             self
         }

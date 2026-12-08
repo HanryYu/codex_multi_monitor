@@ -34,7 +34,7 @@ final class CodexResetDetailsPanelController: ObservableObject {
         let fittingHeight = hostingController.view.fittingSize.height
         let size = NSSize(
             width: CodexResetPanelContent<Content>.panelWidth,
-            height: min(max(fittingHeight, 120), 460)
+            height: min(max(fittingHeight, 120), 540)
         )
         panel.setContentSize(size)
         position(panel, size: size)

@@ -128,7 +128,8 @@ enum GrokBillingUsageDecoder {
         let knownFields: Set<String> = [
             "creditUsagePercent", "usagePercent", "currentPeriod", "billingPeriodEnd",
             "history", "onDemandCap", "onDemandUsed", "prepaidBalance",
-            "subscriptionTier", "subscription_tier", "planType", "periodType",
+            "subscriptionTier", "subscription_tier", "planType", "plan_type",
+            "tier", "plan", "subscription", "periodType",
             "isUnifiedBillingUser", "used", "monthlyLimit",
         ]
         guard !config.isEmpty,
@@ -181,14 +182,135 @@ enum GrokBillingUsageDecoder {
         return Int(date.timeIntervalSince1970)
     }
 
+    static func isGenericPlanType(_ value: String) -> Bool {
+        let normalized = value
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        return normalized.isEmpty
+            || normalized == "grok"
+            || normalized == "grok web"
+            || normalized == "grok monthly"
+            || normalized == "unknown"
+    }
+
+    static func normalizePlanType(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let compact = trimmed.lowercased().filter { $0.isLetter || $0.isNumber }
+        guard !compact.isEmpty else { return nil }
+        if compact.contains("unspecified") || compact.contains("invalid") || compact == "none" {
+            return nil
+        }
+
+        if compact.contains("ultra") { return "Ultra" }
+        if compact.contains("heavy") { return "Heavy" }
+        if compact.contains("supergrok") {
+            if compact.contains("lite") { return "SuperGrok Lite" }
+            if compact.contains("plus") { return "SuperGrok Plus" }
+            return "SuperGrok"
+        }
+        if compact == "super"
+            || compact.hasSuffix("super")
+            || compact.contains("tiersuper")
+            || compact.contains("groksuper")
+            || compact.contains("xsuper") {
+            return "Super"
+        }
+        if compact == "grokpro" || compact.hasSuffix("grokpro") {
+            return "SuperGrok"
+        }
+        if compact.contains("premium") { return "Premium" }
+        if compact == "plus" || compact.hasSuffix("plus") || compact.contains("tierplus") {
+            return "Plus"
+        }
+        if compact == "free" || compact.hasSuffix("free") || compact.contains("tierfree") {
+            return "Free"
+        }
+
+        let upper = trimmed.uppercased()
+        if upper.hasPrefix("SUBSCRIPTION_TIER_") || upper.hasPrefix("TIER_") || upper.hasPrefix("PLAN_") {
+            var cleaned = upper
+            for prefix in ["SUBSCRIPTION_TIER_", "TIER_", "PLAN_", "GROK_", "X_"] {
+                if cleaned.hasPrefix(prefix) {
+                    cleaned = String(cleaned.dropFirst(prefix.count))
+                }
+            }
+            let readable = cleaned
+                .split(whereSeparator: { $0 == "_" || $0 == "-" })
+                .map { $0.lowercased().localizedCapitalized }
+                .joined(separator: " ")
+            if !readable.isEmpty {
+                return readable
+            }
+        }
+        return trimmed
+    }
+
+    static func decodeSubscriptionTier(from data: Data) -> String? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) else { return nil }
+        return extractSubscriptionTier(from: root)
+    }
+
+    private static func extractSubscriptionTier(from node: Any) -> String? {
+        if let list = node as? [[String: Any]] {
+            let activeFirst = list.sorted { lhs, rhs in
+                isActiveSubscription(lhs) && !isActiveSubscription(rhs)
+            }
+            for entry in activeFirst {
+                if let tier = extractSubscriptionTier(from: entry) {
+                    return tier
+                }
+            }
+            return nil
+        }
+
+        guard let object = node as? [String: Any] else { return nil }
+        let directKeys = [
+            "subscriptionTier", "subscription_tier", "tierName", "tier_name",
+            "tier", "planType", "plan_type", "planName", "plan_name",
+            "plan", "productName", "product_name", "product"
+        ]
+        for key in directKeys {
+            if let value = object[key] as? String,
+               let normalized = normalizePlanType(value),
+               !isGenericPlanType(normalized) {
+                return normalized
+            }
+        }
+
+        for nestedKey in ["subscription", "activeSubscription", "active_subscription", "subscriptions", "config", "data", "user"] {
+            if let nested = object[nestedKey],
+               let tier = extractSubscriptionTier(from: nested) {
+                return tier
+            }
+        }
+        return nil
+    }
+
+    private static func isActiveSubscription(_ object: [String: Any]) -> Bool {
+        if let active = object["active"] as? Bool { return active }
+        if let active = object["isActive"] as? Bool { return active }
+        if let active = object["is_active"] as? Bool { return active }
+        if let status = object["status"] as? String {
+            let normalized = status.lowercased()
+            return normalized == "active" || normalized == "trialing" || normalized.contains("active")
+        }
+        return false
+    }
+
     private static func planType(in config: [String: Any], fallback: String) throws -> String {
-        for key in ["subscriptionTier", "subscription_tier", "planType"] {
+        for key in ["subscriptionTier", "subscription_tier", "planType", "plan_type", "tier", "plan"] {
             guard let rawValue = config[key] else { continue }
             guard let value = rawValue as? String else {
                 throw DecodeError.invalidValue(field: key)
             }
-            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { return trimmed }
+            if let normalized = normalizePlanType(value) {
+                return normalized
+            }
+        }
+        if let nested = config["subscription"],
+           let tier = extractSubscriptionTier(from: nested) {
+            return tier
         }
         return fallback
     }

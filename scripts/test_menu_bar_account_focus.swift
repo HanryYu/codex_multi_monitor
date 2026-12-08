@@ -19,7 +19,7 @@ private struct FocusFixture: View {
 
     var body: some View {
         AccountFocusScrollView(navigation: navigation) {
-            VStack(spacing: 8) {
+            VStack(spacing: 0) {
                 Text("Antigravity")
                     .frame(maxWidth: .infinity)
                     .frame(height: 120)
@@ -29,6 +29,7 @@ private struct FocusFixture: View {
                                 value: [AnyHashable(MenuBarAccountNavigation.antigravityAnchor): geometry.frame(in: .named("viewport"))])
                         }
                     }
+                    .padding(.top, 8)
                     .id(MenuBarAccountNavigation.antigravityAnchor)
                 ForEach(Array(accountIDs.enumerated()), id: \.element) { index, accountID in
                     Text("Test account \(index + 1)")
@@ -41,10 +42,12 @@ private struct FocusFixture: View {
                                     value: [accountID: geometry.frame(in: .named("viewport"))])
                             }
                         }
+                        .padding(.top, 8)
                         .id(accountID)
                 }
             }
-            .padding(12)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
         }
         .coordinateSpace(name: "viewport")
         .onPreferenceChange(CardFrames.self) { measurements.frames = $0 }
@@ -65,9 +68,9 @@ struct AccountFocusProbe {
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = view
         view.frame = NSRect(x: 0, y: 0, width: 300, height: 300)
-        verifyVisible(ids[5], in: view, measurements: measurements, label: "initial middle account")
+        verifyVisible(ids[5], in: view, measurements: measurements, label: "initial middle account", requireTopInset: true)
         navigation.focus(accountID: ids[0])
-        verifyVisible(ids[0], in: view, measurements: measurements, label: "switch to first account")
+        verifyVisible(ids[0], in: view, measurements: measurements, label: "switch to first account", requireTopInset: true)
         navigation.focus(accountID: ids[9])
         verifyVisible(ids[9], in: view, measurements: measurements, label: "switch to last account")
 
@@ -91,11 +94,11 @@ struct AccountFocusProbe {
         navigation.focus(accountID: ids[4])
         verifyVisible(ids[4], in: view, measurements: measurements, label: "recover after missing target")
         navigation.focusAntigravity()
-        verifyVisible(MenuBarAccountNavigation.antigravityAnchor, in: view, measurements: measurements, label: "Antigravity after account")
+        verifyVisible(MenuBarAccountNavigation.antigravityAnchor, in: view, measurements: measurements, label: "Antigravity after account", requireTopInset: true)
         navigation.focus(accountID: ids[5])
-        verifyVisible(ids[5], in: view, measurements: measurements, label: "account after Antigravity")
+        verifyVisible(ids[5], in: view, measurements: measurements, label: "account after Antigravity", requireTopInset: true)
         navigation.focusAntigravity()
-        verifyVisible(MenuBarAccountNavigation.antigravityAnchor, in: view, measurements: measurements, label: "reopen Antigravity")
+        verifyVisible(MenuBarAccountNavigation.antigravityAnchor, in: view, measurements: measurements, label: "reopen Antigravity", requireTopInset: true)
         print("Account focus UI tests passed: Antigravity anchor, first opening, first/last switching, same-account reopening, reordered accounts, missing targets.")
     }
 
@@ -106,13 +109,20 @@ struct AccountFocusProbe {
     }
 
     @MainActor
-    private static func verifyVisible(_ id: AnyHashable, in view: NSView, measurements: Measurements, label: String) {
+    private static func verifyVisible(
+        _ id: AnyHashable,
+        in view: NSView,
+        measurements: Measurements,
+        label: String,
+        requireTopInset: Bool = false
+    ) {
         let deadline = Date().addingTimeInterval(3)
+        let minimumY: CGFloat = requireTopInset ? 6 : -1
         repeat {
             pump(view)
-            if let rect = measurements.frames[id], rect.minY >= -1, rect.maxY <= 301 { return }
+            if let rect = measurements.frames[id], rect.minY >= minimumY, rect.maxY <= 301 { return }
         } while Date() < deadline
-        fatalError("\(label): target not visible, frame=\(String(describing: measurements.frames[id]))")
+        fatalError("\(label): target not visible with inset=\(requireTopInset), frame=\(String(describing: measurements.frames[id]))")
     }
 
     @MainActor

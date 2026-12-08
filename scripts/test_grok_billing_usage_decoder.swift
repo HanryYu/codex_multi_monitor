@@ -136,6 +136,26 @@ enum GrokBillingUsageDecoderTests {
             )
         }
 
+        let ultra = try decode(#"""
+        {"config":{"creditUsagePercent":12,"subscriptionTier":"SUBSCRIPTION_TIER_GROK_ULTRA","currentPeriod":{"type":"WEEKLY"}}}
+        """#)
+        expect(ultra.planType == "Ultra", "ultra tier enum should normalize to Ultra")
+
+        let superTier = try decode(#"""
+        {"config":{"creditUsagePercent":12,"tier":"grok_super","currentPeriod":{"type":"WEEKLY"}}}
+        """#)
+        expect(superTier.planType == "Super", "super tier should normalize to Super")
+
+        let grokPro = try decode(#"""
+        {"config":{"creditUsagePercent":12,"subscriptionTier":"SUBSCRIPTION_TIER_GROK_PRO","currentPeriod":{"type":"WEEKLY"}}}
+        """#)
+        expect(grokPro.planType == "SuperGrok", "grok pro enum should normalize to SuperGrok")
+
+        let subscriptionsPayload = Data(#"""
+        {"subscriptions":[{"status":"canceled","tier":"SUBSCRIPTION_TIER_PLUS"},{"status":"active","tier":"SUBSCRIPTION_TIER_GROK_ULTRA"}]}
+        """#.utf8)
+        expect(GrokBillingUsageDecoder.decodeSubscriptionTier(from: subscriptionsPayload) == "Ultra", "active subscription tier should win")
+
         print("Grok billing usage decoder tests passed")
     }
 

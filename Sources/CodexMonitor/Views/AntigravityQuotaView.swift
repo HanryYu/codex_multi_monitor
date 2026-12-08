@@ -7,54 +7,72 @@ struct AntigravityQuotaView: View {
     let resetTimeFormat: ResetTimeFormat
 
     private var enabledBuckets: [AntigravityQuotaBucket] {
-        (monitor.snapshot?.buckets ?? []).filter { !$0.disabled }
+        (monitor.snapshot?.buckets ?? [])
+            .filter { !$0.disabled }
+            .sorted(by: AntigravityQuotaBucket.displaySort)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 6) {
                 Image(systemName: "sparkle")
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.blue)
+                    .frame(width: 18, height: 18)
                     .accessibilityHidden(true)
+
                 Text("Antigravity")
                     .font(.system(size: 11, weight: .medium))
-                Spacer(minLength: 0)
+                    .foregroundStyle(Color.primary.opacity(0.85))
+                    .lineLimit(1)
+
                 if let tier = monitor.snapshot?.planTier, !tier.isEmpty {
                     Text(tier)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(Color.blue)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.blue.opacity(0.12))
+                        .clipShape(Capsule())
                         .lineLimit(1)
                 }
-            }
-            .padding(.horizontal, 4)
 
-            if let snapshot = monitor.snapshot {
-                if enabledBuckets.isEmpty {
-                    statusText(localized(
-                        "No active quota pools", "利用できるクォータはありません",
-                        "暂无启用的额度池", "暫無啟用的額度池"
-                    ))
-                } else {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-                        ForEach(enabledBuckets) { bucket in
-                            quotaCard(bucket)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 7)
+
+            VStack(alignment: .leading, spacing: 8) {
+                if let snapshot = monitor.snapshot {
+                    if enabledBuckets.isEmpty {
+                        statusText(localized(
+                            "No active quota pools", "利用できるクォータはありません",
+                            "暂无启用的额度池", "暫無啟用的額度池"
+                        ))
+                    } else {
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                            ForEach(enabledBuckets) { bucket in
+                                quotaCard(bucket)
+                            }
                         }
                     }
-                }
 
-                Text(monitor.isStale
-                     ? L10n.cachedUsageAsOf(snapshot.capturedAt)
-                     : L10n.updatedAt(time: snapshot.capturedAt.formatted(date: .omitted, time: .shortened)))
-                    .font(.system(size: 10).monospacedDigit())
-                    .foregroundStyle(monitor.isStale ? Color.orange : Color.secondary)
-                    .padding(.horizontal, 4)
-            } else {
-                statusText(monitor.readFailed
-                    ? localized("Waiting for a new quota snapshot", "クォータの再同期を待機中", "等待重新同步额度", "等待重新同步額度")
-                    : localized("Waiting for agy quota sync", "agy のクォータ同期を待機中", "等待 agy 额度同步", "等待 agy 額度同步"))
+                    Text(monitor.isStale
+                         ? L10n.cachedUsageAsOf(snapshot.capturedAt)
+                         : L10n.updatedAt(time: snapshot.capturedAt.formatted(date: .omitted, time: .shortened)))
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(monitor.isStale ? Color.orange : Color.secondary)
+                        .padding(.horizontal, 4)
+                } else {
+                    statusText(monitor.readFailed
+                        ? localized("Waiting for a new quota snapshot", "クォータの再同期を待機中", "等待重新同步额度", "等待重新同步額度")
+                        : localized("Waiting for agy quota sync", "agy のクォータ同期を待機中", "等待 agy 额度同步", "等待 agy 額度同步"))
+                }
             }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 8)
         }
-        .padding(8)
         .menuBarGlassSurface(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 

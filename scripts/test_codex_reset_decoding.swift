@@ -92,6 +92,30 @@ enum CodexResetDecodingTests {
         precondition(bankedSnapshot.activeSignal == nil)
         precondition(bankedSnapshot.primaryProbability24h(at: observatoryNow) == 90)
 
+        let executedObservatoryJSON = #"{"schemaVersion":"public-v1","checkedAt":"2026-12-07T13:50:02.146Z","updatedAt":"2026-12-07T03:01:35.000Z","dataHealth":{"overall":"ok","stale":false,"generatedAt":"2026-12-07T13:50:02.146Z","sources":{"supabaseSignals":{"state":"ok"},"openAIStatus":{"state":"ok"}}},"viewModel":{"status":"No resets are currently in progress.","expectation":"Low","probability12h":0.07,"probability24h":0.14,"probability48h":0.26,"probability72h":0.34,"lastUpdated":"2026-12-07T13:50:02.146Z","regularResetForecast":{"expectedAt":"2026-12-10T07:39:38.765Z","remaining":"2 days"},"activeWindow":{"active":false,"kind":"none","label":"No notice","summary":"No active notice.","openedAt":null,"expectedAt":null,"expectedEndAt":null,"expectedPrecision":null,"expectedTimeZone":null,"source":null,"sourceLabel":null,"isOverduePending":false,"overdueText":null},"displayReasoningSummary":"Reset already completed today.","codexOperationalStatus":"none","latestWindow":{"title":"Back-to-Back Reset #2","summary":"Confirmed reset","scope":"All paid plans","closedAt":"2026-12-07T08:00:00.000Z"},"recentHistory":[{"key":"recent","recordKind":"confirmed_global","date":"2026-12-07T08:00:00.000Z","resetAt":"2026-12-07T08:00:00.000Z"}]},"latestTiboActivity":{"classification":"reset_executed","text":"Reset is live now!","createdAt":"2026-12-07T08:00:00.000Z","sourceUrl":"https://x.com/thsottiaux/status/999","isReply":false}}"#.data(using: .utf8)!
+        let executedObs = try JSONDecoder().decode(CodexResetObservatoryResponse.self, from: executedObservatoryJSON)
+        let executedSnapshot = try executedObs.makeSnapshot()
+        let sameDayAfterReset = "2026-12-07T13:50:00Z".codexResetDate!
+        precondition(executedSnapshot.hasRecentConfirmedReset(at: sameDayAfterReset))
+        precondition(executedSnapshot.primaryProbability24h(at: sameDayAfterReset) == 14)
+        precondition(executedSnapshot.primaryProbability48h(at: sameDayAfterReset) == 26)
+        precondition(executedSnapshot.probability12h == 7 && executedSnapshot.probability72h == 34)
+        precondition(executedSnapshot.forecast.latestResetTitle == "Back-to-Back Reset #2")
+        precondition(executedSnapshot.forecast.regularResetExpectedAt == "2026-12-10T07:39:38.765Z")
+
+        let lunarForecast = try JSONDecoder().decode(
+            LunarWerxForecastResponse.self,
+            from: #"{"headline":"Quiet right now","lastResetAt":"2026-11-26T05:49:19.000Z","next24Hours":{"probability":0.064},"nearTerm":{"probability":0.012}}"#.data(using: .utf8)!
+        )
+        let lunarStats = try JSONDecoder().decode(
+            LunarWerxStatsResponse.self,
+            from: #"{"totalResets":72,"lastResetAt":"2026-11-26T05:49:19.000Z","resetsLast30Days":2,"gaps":{"recentMedianDays":2.5}}"#.data(using: .utf8)!
+        )
+        let reference = CodexResetCommunityReference.fromLunarWerx(forecast: lunarForecast, stats: lunarStats)
+        precondition(reference?.probability6h == 1 && reference?.probability24h == 6)
+        precondition(reference?.totalResets == 72 && reference?.resetsLast30Days == 2)
+        precondition(reference?.recentMedianGapDays == 2.5)
+
         let cachedData = try JSONEncoder().encode(snapshot)
         let cachedSnapshot = try JSONDecoder().decode(CodexResetSnapshot.self, from: cachedData)
         precondition(cachedSnapshot == snapshot)

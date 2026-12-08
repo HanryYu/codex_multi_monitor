@@ -15,8 +15,8 @@ struct CodexResetRadarView: View {
             HStack(spacing: 8) {
                 ZStack {
                     Circle()
-                        .fill(accentColor.opacity(service.snapshot?.resetSchedule() == nil ? 0.08 : 0.12))
-                    if service.snapshot?.resetSchedule() != nil {
+                        .fill(accentColor.opacity(isHighlightedState ? 0.12 : 0.08))
+                    if isHighlightedState {
                         Image(systemName: "checkmark")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(accentColor)
@@ -61,13 +61,17 @@ struct CodexResetRadarView: View {
         .help(detailsPanel.isShown ? "Close reset details" : "Open reset details")
     }
 
+    private var isHighlightedState: Bool {
+        service.snapshot?.resetSchedule() != nil || service.snapshot?.hasRecentConfirmedReset() == true
+    }
+
     private var probabilityText: String {
         guard let probability = service.snapshot?.primaryProbability24h() else { return "--%" }
         return "\(probability)%"
     }
 
     private var radarHeight: CGFloat {
-        service.snapshot?.resetSchedule() == nil ? 40 : 46
+        isHighlightedState ? 46 : 40
     }
 
     private var radarTitle: some View {
@@ -86,6 +90,20 @@ struct CodexResetRadarView: View {
                         .minimumScaleFactor(0.85)
                 }
                 .help(scheduledResetHelp(schedule))
+                .accessibilityHidden(true)
+            } else if let resetDate = service.snapshot?.recentConfirmedResetDate() {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Reset Completed")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+
+                    Text(resetDate.formatted(.relative(presentation: .named)))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.green)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
                 .accessibilityHidden(true)
             } else {
                 Text("Codex Reset Radar")
@@ -146,6 +164,20 @@ struct CodexResetRadarView: View {
                     .fixedSize(horizontal: true, vertical: false)
                     .frame(minWidth: 54, alignment: .trailing)
                     .transition(.opacity)
+            } else if service.snapshot?.hasRecentConfirmedReset() == true {
+                Text("Done")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.green)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.green.opacity(0.10), in: Capsule())
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(Color.green.opacity(0.18), lineWidth: 0.5)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(minWidth: 54, alignment: .trailing)
+                    .transition(.opacity)
             } else {
                 Text(probabilityText)
                     .font(.system(size: 15, weight: .semibold).monospacedDigit())
@@ -186,6 +218,9 @@ struct CodexResetRadarView: View {
         }
         if service.snapshot?.feed.stale == true {
             return Color.orange.opacity(0.05)
+        }
+        if service.snapshot?.hasRecentConfirmedReset() == true && service.snapshot?.resetSchedule() == nil {
+            return Color.green.opacity(0.05)
         }
         if service.snapshot?.resetSchedule() != nil {
             return Color.blue.opacity(0.05)
@@ -337,14 +372,34 @@ private struct CodexResetFeedCard: View {
                 Spacer()
 
                 VStack(alignment: .trailing, spacing: 3) {
-                    Text("48h  \(snapshot.primaryProbability48h())%")
-                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    HStack(spacing: 8) {
+                        if let p12 = snapshot.probability12h {
+                            Text("12h \(p12)%")
+                                .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Text("48h \(snapshot.primaryProbability48h())%")
+                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        if let p72 = snapshot.probability72h {
+                            Text("72h \(p72)%")
+                                .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     Text(snapshot.resetSchedule() == nil
                          ? snapshot.forecast.confidence.capitalized + " confidence"
                          : "Time announced")
                         .font(.system(size: 9.5))
                         .foregroundStyle(.secondary)
                 }
+            }
+
+            if let note = snapshot.forecast.confidenceNote?.nonEmpty {
+                Text(note)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineSpacing(1.5)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if let schedule = snapshot.resetSchedule() {
@@ -375,9 +430,60 @@ private struct CodexResetFeedCard: View {
             }
 
             if let lastResetAt = snapshot.forecast.lastResetAt?.codexResetDate {
-                Text("Last verified reset \(lastResetAt.formatted(.relative(presentation: .named)))")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    let titleSuffix = snapshot.forecast.latestResetTitle.map { " · \($0)" } ?? ""
+                    Text("Last verified reset \(lastResetAt.formatted(.relative(presentation: .named)))\(titleSuffix)")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                    if let regularExpected = snapshot.forecast.regularResetExpectedAt?.codexResetDate,
+                       regularExpected > Date() {
+                        let seconds = max(0, Int(regularExpected.timeIntervalSinceNow))
+                        let regularText = resetTimeFormat == .relative
+                            ? L10n.resetRelative(RelativeResetTime(seconds: seconds))
+                            : L10n.resetAbsoluteTime(regularExpected)
+                        Text("Regular cycle forecast: \(regularText)")
+                            .font(.system(size: 10).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            if let reference = snapshot.communityReference {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(reference.sourceName)
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if let p6 = reference.probability6h {
+                            Text("6h \(p6)%")
+                                .font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        if let p24 = reference.probability24h {
+                            Text("24h \(p24)%")
+                                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(.primary)
+                        }
+                    }
+
+                    if let headline = reference.headline {
+                        Text(headline)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+
+                    let statParts = communityStatParts(reference)
+                    if !statParts.isEmpty {
+                        Text(statParts.joined(separator: " · "))
+                            .font(.system(size: 9.5).monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
             if snapshot.feed.stale || service.errorMessage != nil {
@@ -390,9 +496,17 @@ private struct CodexResetFeedCard: View {
             }
 
             HStack {
-                Link("Codex Reset Observatory ↗", destination: sourceURL)
+                Link("Observatory ↗", destination: sourceURL)
                     .font(.system(size: 8.5))
                     .foregroundStyle(.tertiary)
+                if let reference = snapshot.communityReference {
+                    Text("·")
+                        .font(.system(size: 8.5))
+                        .foregroundStyle(.tertiary)
+                    Link("\(reference.sourceName) ↗", destination: reference.sourceURL)
+                        .font(.system(size: 8.5))
+                        .foregroundStyle(.tertiary)
+                }
                 Spacer()
                 Button("Open on X ↗", action: openDisplayedPost)
                     .buttonStyle(.plain)
@@ -516,6 +630,20 @@ private struct CodexResetFeedCard: View {
 
     private func forecastColor(_ probability: Int) -> Color {
         probability > 0 ? .blue : .secondary
+    }
+
+    private func communityStatParts(_ reference: CodexResetCommunityReference) -> [String] {
+        var parts: [String] = []
+        if let count30d = reference.resetsLast30Days {
+            parts.append("\(count30d) in 30d")
+        }
+        if let medianDays = reference.recentMedianGapDays, medianDays.isFinite, medianDays > 0 {
+            parts.append(String(format: "median %.1fd gap", medianDays))
+        }
+        if let total = reference.totalResets {
+            parts.append("\(total) tracked")
+        }
+        return parts
     }
 
     private func openDisplayedPost() {

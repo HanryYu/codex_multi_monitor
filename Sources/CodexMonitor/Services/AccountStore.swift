@@ -348,6 +348,16 @@ class AccountStore: ObservableObject {
         accounts.move(fromOffsets: source, toOffset: destination)
         saveAccounts()
     }
+
+    func reorderAccounts(byOrderedIDs orderedIDs: [UUID]) {
+        guard orderedIDs.count == accounts.count else { return }
+        let accountsByID = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
+        let reordered = orderedIDs.compactMap { accountsByID[$0] }
+        guard reordered.count == accounts.count else { return }
+        guard reordered.map(\.id) != accounts.map(\.id) else { return }
+        accounts = reordered
+        saveAccounts()
+    }
     
     func deleteAccount(at offsets: IndexSet) {
         for index in offsets {

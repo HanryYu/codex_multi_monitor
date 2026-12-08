@@ -255,6 +255,15 @@ if [[ "$SKIP_CHECKS" == false && "$RESUME" == false ]]; then
         -target "$TARGET_ARCH-apple-macosx15.0" \
         -module-cache-path "$TMP_ROOT/antigravity-module-cache" \
         Sources/CodexMonitor/Models/AntigravityQuota.swift \
+        Sources/CodexMonitor/Services/AccountDisplayOrder.swift \
+        scripts/test_account_display_order.swift \
+        -o "$TMP_ROOT/account-display-order-tests"
+    "$TMP_ROOT/account-display-order-tests"
+    xcrun swiftc -parse-as-library \
+        -sdk "$SDK_PATH" \
+        -target "$TARGET_ARCH-apple-macosx15.0" \
+        -module-cache-path "$TMP_ROOT/antigravity-module-cache" \
+        Sources/CodexMonitor/Models/AntigravityQuota.swift \
         Sources/CodexMonitor/Services/AntigravityQuotaStore.swift \
         scripts/test_antigravity_quota.swift \
         -o "$TMP_ROOT/antigravity-tests"

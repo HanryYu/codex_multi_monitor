@@ -229,16 +229,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             WindowManager.shared.openSettingsWindow(initialTab: .preferences)
             return
         }
-        // Switching rings while open should open the new account at the clicked ring's anchor.
         if popover.isShown { popover.performClose(nil) }
         popoverSource = source
+        refreshCodexResetIfEnabled()
+        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         if case .antigravity = source {
             accountNavigation.focusAntigravity()
         } else {
             accountNavigation.focus(accountID: source?.accountID)
         }
-        refreshCodexResetIfEnabled()
-        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         NSApp.activate(ignoringOtherApps: true)
     }
 
