@@ -198,7 +198,7 @@ enum L10n {
         return "\(formatter.string(from: date)) \(resetWord)"
     }
 
-    static func compactDateTime(_ date: Date, includesTime: Bool = true) -> String {
+    static func compactDateTime(_ date: Date, includesSeconds: Bool = false) -> String {
         let formatter = DateFormatter()
         let dateFormat: String
 
@@ -217,7 +217,7 @@ enum L10n {
             dateFormat = "M月d日"
         }
 
-        formatter.dateFormat = includesTime ? "\(dateFormat) HH:mm" : dateFormat
+        formatter.dateFormat = "\(dateFormat) \(includesSeconds ? "HH:mm:ss" : "HH:mm")"
         return formatter.string(from: date)
     }
 
@@ -486,7 +486,8 @@ enum L10n {
         }
     }
 
-    static func resetCreditExpires(date: String) -> String {
+    static func resetCreditExpires(at expiration: Date) -> String {
+        let date = compactDateTime(expiration, includesSeconds: true)
         switch lang {
         case .en:    return "Expires \(date)"
         case .ja:    return "期限 \(date)"

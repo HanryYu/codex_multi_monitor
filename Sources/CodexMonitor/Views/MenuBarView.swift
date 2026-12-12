@@ -568,7 +568,7 @@ struct ResetCreditsCompactView: View {
     private var helpText: String {
         var lines = [L10n.resetCreditsAvailable(count: credits.availableCount)]
         let detailLines = credits.displayCredits.map { credit in
-            dateLine(for: credit)
+            dateLine(for: credit, format: .absolute)
         }
         lines.append(contentsOf: detailLines)
         return lines.joined(separator: "\n")
@@ -611,7 +611,7 @@ struct ResetCreditsCompactView: View {
                             .lineLimit(1)
                     } else {
                         ForEach(Array(visibleCredits.enumerated()), id: \.offset) { _, credit in
-                            Text(dateLine(for: credit))
+                            Text(dateLine(for: credit, format: resetTimeFormat))
                                 .font(.system(size: 9.5, weight: .regular).monospacedDigit())
                                 .foregroundStyle(isExpiringSoon ? Color.orange.opacity(0.85) : Color.secondary)
                                 .lineLimit(nil)
@@ -639,8 +639,8 @@ struct ResetCreditsCompactView: View {
         }
     }
 
-    private func dateLine(for credit: RateLimitResetCredit) -> String {
-        var parts = [expirationText(for: credit.expiresDate)]
+    private func dateLine(for credit: RateLimitResetCredit, format: ResetTimeFormat) -> String {
+        var parts = [expirationText(for: credit.expiresDate, format: format)]
         let scope = L10n.resetCreditScope(credit.resetType)
         if !scope.isEmpty { parts.append(scope) }
         if let count = credit.remainingCount, count > 1 {
@@ -650,16 +650,16 @@ struct ResetCreditsCompactView: View {
         return parts.joined(separator: " · ")
     }
 
-    private func expirationText(for date: Date?) -> String {
+    private func expirationText(for date: Date?, format: ResetTimeFormat) -> String {
         guard let date else { return L10n.resetCreditExpirationUnavailable }
 
-        switch resetTimeFormat {
+        switch format {
         case .relative:
             let seconds = date.timeIntervalSinceNow
             guard seconds > 0 else { return L10n.resetCreditExpired }
             return L10n.resetCreditExpires(in: RelativeResetTime(seconds: Int(seconds)))
         case .absolute:
-            return L10n.resetCreditExpires(date: L10n.compactDateTime(date, includesTime: false))
+            return L10n.resetCreditExpires(at: date)
         }
     }
 }
